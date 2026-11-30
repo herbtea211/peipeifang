@@ -20,7 +20,7 @@
 
 1. 先完成前端頁面與操作流程，再導入後端。
 2. 前期使用 Mock Data（假資料），不連接 Supabase。
-3. 試用階段不需要永久保存資料，重新整理或關閉 App 後，資料可以消失。
+3. 試用階段的 Mock 資料保存依模組規格。Recipe 的配方資料須在 App 重啟與 Web 重新整理後保留。
 4. 所有資料存取應集中管理，避免頁面直接依賴資料庫。
 5. 程式碼中必須標示未來需要呼叫資料庫及接收資料的位置。
 6. 優先完成可操作的產品，再進行多人測試。
@@ -74,7 +74,7 @@
 
 共用 Mock Data 維持單一資料來源。涉及同一筆資料的頁面應同步反映變更。新頁面揭露新需求時，可以同輪調整既有型別、Mock Data 和受影響頁面，並同步更新文件與驗證相關流程。每輪都完成必要的資料整合。
 
-延續既有 Mock Data 規範。資料在 App 執行期間模擬讀寫，無須永久保存。Hook、Context、Service、Repository 與 API 層按實際需要加入。此階段不串接 Supabase，也不定案正式 Database Schema。核心頁面及操作流程完成並驗證後，以資料需求紀錄作為後續 Schema 設計依據，依 Phase 9 的試用確認條件進入後端階段。
+延續既有 Mock Data 規範。資料由 Mock 模擬讀寫，持久化需求以模組規格為準。Recipe 依 User ID 持久化，與 Auth Session 分開管理。Hook、Context、Service、Repository 與 API 層按實際需要加入。此階段不串接 Supabase，也不定案正式 Database Schema。核心頁面及操作流程完成並驗證後，以資料需求紀錄作為後續 Schema 設計依據，依 Phase 9 的試用確認條件進入後端階段。
 
 沿用 Native First、Reuse First、Minimal Implementation、No Overengineering、Single Responsibility 和 Necessary Only。共用組件的調整以當前頁面實際需求為限。
 
@@ -88,6 +88,23 @@
 - Start 保留原生不定進度 ActivityIndicator，與設計稿水平 Progress Bar 的差異待 UI 驗收。
 - Auth UI 第一輪調整 Login 文案與按鈕置中、共用 Input 聚焦回饋及 Verify 游標格提示。原生鍵盤待實機驗收。
 - Auth UI-06 已加入隱藏原生 OTP 文字的修正方案，Android Expo Go 驗收仍待完成。詳見 [ERR-008](./ERROR_LOG.md#err-008android-otp-文字重疊)。
+
+#### Recipe｜Phase 4 Page Integration
+
+延續既有 UI First 循環。產品規格見 [RECIPE_SPEC.md](./RECIPE_SPEC.md)，逐圖對照、R01 評估及各任務的依賴、驗收、回歸與真機測試見 [R01 Review Report](./RECIPE_R01_REVIEW.md)。
+
+| 任務 | 交付 | 狀態 |
+| --- | --- | --- |
+| R01 | 規格、設計對照、架構與平台能力盤點 | Completed |
+| R02 | Index 清單與空狀態 | Ready |
+| R03 | Add 與材料 Sheet | 待開發 |
+| R04 | Detail 與即時換算 | 待開發 |
+| R05 | Edit 與另存 | 待開發 |
+| R06 | 刪除、復原與平台通知 | 待開發 |
+| R07 | 全頁錯誤與資料一致性整合 | 待開發 |
+| R08 | 整合與跨平台回歸 | 待開發 |
+
+R02～R06 各自驗證基礎錯誤處理與資料正確性。R07 集中驗證跨流程例外。每個任務單獨 Review，依指示提交，與 Codespaces／Expo Go 真機驗收並行。沿用既有 Light Mode Only。R02 在現有 Recipes Tab 下建立 Recipes Stack，保留 `/recipes`、Auth Guard 與「採購」Tab。
 
 ### Phase 4｜建立 UI Components
 
