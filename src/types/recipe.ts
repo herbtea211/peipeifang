@@ -27,6 +27,10 @@ export type Recipe = RecipeIndexEntry & {
 };
 
 export type RecipeSnapshot = {
-  recipes: RecipeIndexEntry[];
+  recipes: (Recipe | RecipeIndexEntry)[];
   completedCreates?: Record<string, { fingerprint: string; recipeId: string }>;
 };
+
+export type RecipeReadResult =
+  | { status: 'found'; recipe: Recipe; pendingQuantity?: number }
+  | { status: 'missing' | 'forbidden' | 'deleted' };

@@ -1,13 +1,20 @@
 import { recipeUnits } from '@/constants/recipe-units';
 import type { IngredientDraft, RecipeDraft } from '@/types/recipe';
 
+export function parseRecipeQuantity(input: string) {
+  const value = Number(input);
+  return /^\d*(?:\.\d{1,3})?$/.test(input) && value >= 0.001 && value <= 999999.999
+    ? value : null;
+}
+
+export function isRecipeUnit(value: unknown): value is string {
+  return recipeUnits.some((group) => group.some(({ id }) => id === value));
+}
+
 export function validRecipeFields(fields: Omit<IngredientDraft, 'id'>, maxNameLength: number) {
   const name = fields.name.trim();
-  const quantity = Number(fields.quantity);
   return name.length > 0 && name.length <= maxNameLength &&
-    /^\d*(?:\.\d{1,3})?$/.test(fields.quantity) &&
-    quantity >= 0.001 && quantity <= 999999.999 &&
-    recipeUnits.some((group) => group.some(({ id }) => id === fields.unit));
+    parseRecipeQuantity(fields.quantity) !== null && isRecipeUnit(fields.unit);
 }
 
 export function validRecipeDraft(draft: RecipeDraft) {

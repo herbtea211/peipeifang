@@ -150,3 +150,9 @@
 - [ ] Android 系統返回、iOS 返回手勢與原生 Alert 驗證 Add／Sheet 的取消、捨棄及儲存期間鎖定。
 - [ ] Android／iOS 實機驗證長按拖曳浮起、插入線、左滑、列表捲動和 VoiceOver／TalkBack 的移動與刪除動作。行動 Web 另驗證觸控手勢與輔助操作。
 - [ ] Android／iOS 實機驗證保存成功後重啟仍可讀取、儲存逾時、重試及儲存中斷。跨 Web 分頁同時寫入與裝置儲存耐久性仍有 R01 已知限制。
+
+## Recipe R04
+
+- [ ] Android／iOS 實機驗證 Detail Decimal Keyboard、Safe Area、原生返回與手勢、切換 Tab、開啟對話框／Sheet、切到系統背景，確認只有真正離開 Detail 才保存有效新數量。
+- [ ] Android／iOS 以實機驗證立即切回 Detail、重新啟動後恢復 latestQuantity，以及故障注入時的非阻塞重試、Android Snackbar Long、iOS Alert 與讀屏。
+- [ ] 原生驗證配方已刪除的返回流程及帳號切換時舊通知不顯示。跨 Web 分頁及正式 API 同步維持 R01 界線。

@@ -98,8 +98,8 @@
 | R01 | 規格、設計對照、架構與平台能力盤點 | Completed |
 | R02 | Index 清單與空狀態 | Completed |
 | R03 | Add 與材料 Sheet | Completed |
-| R04 | Detail 與即時換算 | Ready |
-| R05 | Edit 與另存 | 待開發 |
+| R04 | Detail 與即時換算 | Completed |
+| R05 | Edit 與另存 | Ready |
 | R06 | 刪除、復原與平台通知 | 待開發 |
 | R07 | 全頁錯誤與資料一致性整合 | 待開發 |
 | R08 | 整合與跨平台回歸 | 待開發 |

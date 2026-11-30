@@ -15,7 +15,8 @@ Root Layout
     ├── Recipes Stack
     │   ├── Recipe Index
     │   ├── Add（新增配方與材料 Draft）
-    │   └── Detail（路由骨架）
+    │   ├── Detail（即時份量換算）
+    │   └── Edit（路由骨架）
     ├── Purchase Screen
     ├── Bottom Tab
     └── Bottom Sheet
@@ -31,7 +32,7 @@ Root 也保留原有 Expo 範例的獨立路由 `/starter` 與 `/explore`。這�
 | --- | --- | --- |
 | Root | `src/app/_layout.tsx` | 管理頂層 Stack，保留全域 Theme Provider 與啟動畫面。 |
 | Auth | `src/app/(auth)/_layout.tsx` | 管理 Login 與 Verification 的測試導覽。此 Stack 不顯示 Bottom Tab。 |
-| Main Tabs | `src/app/(tabs)/_layout.tsx` | 顯示配方與採購的 Bottom Tab，管理共用 Bottom Sheet。配方 Index 首次讀取失敗或 Add 儲存失敗時暫時隱藏 Tab。 |
+| Main Tabs | `src/app/(tabs)/_layout.tsx` | 顯示配方與採購的 Bottom Tab，管理共用 Bottom Sheet。配方 Index／Detail 首次讀取失敗或 Add 儲存失敗時暫時隱藏 Tab。Tab Layout 也承載 Detail 背景工作的通知。 |
 | Recipes | `src/app/(tabs)/recipes/_layout.tsx` | 配方 Tab 的 Stack，Index 為初始頁，停用原生 header。 |
 | Starter | `src/app/(starter)/_layout.tsx` | 保留 Expo 範例原有的 Web 與原生分頁介面。 |
 
@@ -50,7 +51,8 @@ Expo Router 的括號群組不會出現在網址中。
 | `/verification` | `src/app/(auth)/verification.tsx` |
 | `/recipes` | `src/app/(tabs)/recipes/index.tsx` |
 | `/recipes/add` | `src/app/(tabs)/recipes/add.tsx`，新增配方 |
-| `/recipes/:id` | `src/app/(tabs)/recipes/[id]/index.tsx`，路由骨架 |
+| `/recipes/:id` | `src/app/(tabs)/recipes/[id]/index.tsx`，完整讀取與即時換算 |
+| `/recipes/:id/edit` | `src/app/(tabs)/recipes/[id]/edit.tsx`，路由骨架 |
 | `/purchase` | `src/app/(tabs)/purchase.tsx` |
 | `/starter` | `src/app/(starter)/starter.tsx` |
 | `/explore` | `src/app/(starter)/explore.tsx` |
@@ -72,8 +74,11 @@ Expo Router 的括號群組不會出現在網址中。
 ## Recipe 導覽與儲存
 
 - Add 使用 Stack 移除防護與 Tabs 的 tabPress 攔截。有未儲存變更時詢問，儲存中鎖定離開。材料 Modal 優先處理本身關閉。
-- Index 與 Add 共用 RecipeErrorScreen。Index 的按鈕直接重讀，Add 的按鈕恢復原 Draft，由使用者手動重新儲存。
+- Index、Detail 與 Add 共用 RecipeErrorScreen。Index／Detail 的按鈕直接重讀，Add 的按鈕恢復原 Draft，由使用者手動重新儲存。
 - Add 儲存成功返回 Index，清單在取得焦點後重讀。
+- Detail 依登入 User ID 與路由 Recipe ID 讀取，不依賴 Index 傳入資料。只在 Navigation Focus 重新讀取，並以請求代次和輸入版本保護畫面。Navigation Blur 或確定被 Stack 移除時，只在目前數量有效且改變時非阻塞寫入 latestQuantity。Input Blur 不寫入。
+- Detail 重新讀取確認配方已刪除時返回 Index 並通知。首次進入不存在、已刪除或無權存取的 ID，返回並重讀 Index，移除無效路由，透過 Tabs 統一通知「無法開啟此配方」。資料讀取失敗仍走既有錯誤流程。
+- 背景更新失敗通知掛在依 Session User ID 區隔的 Tabs。舊帳號卸載後的背景工作不會在新帳號顯示通知。
 
 ## 未來規劃
 

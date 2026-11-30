@@ -2,15 +2,15 @@ import { Host, SnackbarHost, type SnackbarHostRef } from '@expo/ui/jetpack-compo
 import { useEffect, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 
-export function RecipeUpdateNotice({ onDismiss }: { onDismiss: () => void }) {
+export function RecipeUpdateNotice({ message = '資料更新失敗', onDismiss }: { message?: string; onDismiss: () => void }) {
   const host = useRef<SnackbarHostRef>(null);
 
   useEffect(() => {
     let active = true;
-    void host.current?.showSnackbar({ message: '資料更新失敗', duration: 'long' })
+    void host.current?.showSnackbar({ message, duration: 'long' })
       .then(() => { if (active) onDismiss(); }, () => { if (active) onDismiss(); });
     return () => { active = false; };
-  }, [onDismiss]);
+  }, [message, onDismiss]);
 
   return (
     <Host colorScheme="light" matchContents={{ vertical: true }} style={styles.host}>

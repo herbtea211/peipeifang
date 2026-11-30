@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Recipe, RecipeDraft, RecipeIndexEntry, RecipeSnapshot } from '@/types/recipe';
+import type { Recipe, RecipeDraft, RecipeIndexEntry, RecipeReadResult, RecipeSnapshot } from '@/types/recipe';
 
-import { validRecipeDraft } from '@/utils/recipe-validation';
+import { isRecipeUnit, parseRecipeQuantity, validRecipeDraft } from '@/utils/recipe-validation';
 
 function storageKey(userId: string) {
   return `peipeifang.recipes.v1.${encodeURIComponent(userId)}`;
@@ -26,7 +26,7 @@ async function readSnapshot(userId: string): Promise<RecipeSnapshot> {
   if (!Array.isArray(snapshot?.recipes) || !snapshot.recipes.every(isIndexEntry)) {
     throw new Error('Invalid recipe snapshot');
   }
-  return { recipes: snapshot.recipes, completedCreates: snapshot.completedCreates };
+  return { ...snapshot, recipes: snapshot.recipes };
 }
 
 export async function listRecipes(userId: string): Promise<RecipeIndexEntry[]> {
@@ -47,6 +47,138 @@ function serializeWrite<T>(userId: string, write: () => Promise<T>): Promise<T> 
     if (writes.get(userId) === settled) writes.delete(userId);
   });
   return result;
+}
+
+function isStoredQuantity(value: unknown): value is number {
+  return typeof value === 'number' && parseRecipeQuantity(String(value)) !== null;
+}
+
+function isCompleteRecipe(entry: RecipeIndexEntry): entry is Recipe {
+  const recipe = entry as Partial<Recipe>;
+  if (!entry.id || !entry.userId || !entry.name.trim() ||
+    !isStoredQuantity(recipe.originalQuantity) || !isStoredQuantity(recipe.latestQuantity) ||
+    !isRecipeUnit(recipe.unit) || !Array.isArray(recipe.ingredients) || !recipe.ingredients.length) {
+    return false;
+  }
+
+  const ids = new Set<string>();
+  const slots = new Set<number>();
+  for (const item of recipe.ingredients) {
+    if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || item.recipeId !== entry.id ||
+      typeof item.name !== 'string' || !item.name.trim() || item.name.trim().length > 20 ||
+      !isStoredQuantity(item.quantity) || !isRecipeUnit(item.unit) ||
+      !Number.isSafeInteger(item.sortOrder) || item.sortOrder < 0 || slots.has(item.sortOrder)) return false;
+    ids.add(item.id);
+    slots.add(item.sortOrder);
+  }
+  return true;
+}
+
+function readComplete(snapshot: RecipeSnapshot, userId: string, id: string): RecipeReadResult {
+  const matches = snapshot.recipes.filter((entry) => entry.id === id && entry.userId === userId);
+  if (matches.length > 1) throw new Error('Duplicate recipe ID');
+  const [entry] = matches;
+  if (!entry) return { status: snapshot.recipes.some((item) => item.id === id) ? 'forbidden' : 'missing' };
+  if (entry.deletedAt !== null) {
+    if (!Number.isFinite(Date.parse(entry.deletedAt))) throw new Error('Invalid recipe deletion date');
+    return { status: 'deleted' };
+  }
+  if (!isCompleteRecipe(entry)) throw new Error('Incomplete recipe');
+  return { status: 'found', recipe: entry };
+}
+
+type QuantityUpdate = {
+  quantity: number;
+  unit: string;
+  state: 'pending' | 'saved' | 'failed' | 'skipped';
+};
+
+const quantityUpdates = new Map<string, QuantityUpdate>();
+const quantityReads = new Map<string, Set<{ update?: QuantityUpdate }>>();
+
+function quantityKey(userId: string, recipeId: string) {
+  return JSON.stringify([userId, recipeId]);
+}
+
+export async function getRecipe(userId: string, id: string): Promise<RecipeReadResult> {
+  const key = quantityKey(userId, id);
+  const reader = { update: quantityUpdates.get(key) };
+  const readers = quantityReads.get(key) ?? new Set();
+  readers.add(reader);
+  quantityReads.set(key, readers);
+  try {
+    // TODO: Read and validate the authenticated owner's full recipe from the production API.
+    let snapshot = await readSnapshot(userId);
+    // A failed follow-up can leave an earlier, now committed quantity in storage.
+    if (reader.update?.state === 'failed' || reader.update?.state === 'skipped') {
+      snapshot = await readSnapshot(userId);
+    }
+    const result = readComplete(snapshot, userId, id);
+    if (result.status !== 'found') return result;
+
+    const update = reader.update;
+    const recipe = result.recipe;
+    const matching = update?.unit === recipe.unit ? update : undefined;
+    return {
+      status: 'found',
+      pendingQuantity: matching?.state === 'pending' ? matching.quantity : undefined,
+      recipe: {
+        ...recipe,
+        latestQuantity: matching?.state === 'saved' ? matching.quantity : recipe.latestQuantity,
+        ingredients: [...recipe.ingredients].sort((a, b) => a.sortOrder - b.sortOrder),
+      },
+    };
+  } finally {
+    readers.delete(reader);
+    if (!readers.size) quantityReads.delete(key);
+  }
+}
+
+export function updateLatestQuantity(
+  userId: string, recipeId: string, unit: string, quantity: number, onFailure: () => void,
+) {
+  if (!isStoredQuantity(quantity) || !isRecipeUnit(unit)) throw new Error('Invalid latest quantity');
+  const key = quantityKey(userId, recipeId);
+  const operation: QuantityUpdate = { quantity, unit, state: 'pending' };
+  const previous = quantityUpdates.get(key);
+  // A reader may still hold the prior operation while a newer write is in progress.
+  if (previous) previous.state = 'skipped';
+  quantityUpdates.set(key, operation);
+  quantityReads.get(key)?.forEach((reader) => { reader.update = operation; });
+  const isCurrent = () => quantityUpdates.get(key) === operation;
+
+  return serializeWrite(userId, async () => {
+    try {
+      for (let attempt = 0; attempt < 2 && isCurrent(); attempt++) {
+        try {
+          const snapshot = await readSnapshot(userId);
+          if (!isCurrent()) return;
+          const result = readComplete(snapshot, userId, recipeId);
+          if (result.status !== 'found' || result.recipe.unit !== unit) {
+            operation.state = 'skipped';
+            return;
+          }
+          if (result.recipe.latestQuantity !== quantity) {
+            // TODO: Persist only the owner's latest quantity, with a production write-order guarantee.
+            await AsyncStorage.setItem(storageKey(userId), JSON.stringify({
+              ...snapshot,
+              recipes: snapshot.recipes.map((entry) => entry === result.recipe
+                ? { ...result.recipe, latestQuantity: quantity } : entry),
+            } satisfies RecipeSnapshot));
+          }
+          if (isCurrent()) operation.state = 'saved';
+          return;
+        } catch {
+          if (attempt === 1 && isCurrent()) {
+            operation.state = 'failed';
+            onFailure();
+          }
+        }
+      }
+    } finally {
+      if (isCurrent()) quantityUpdates.delete(key);
+    }
+  });
 }
 
 export function recipeFingerprint(draft: RecipeDraft) {

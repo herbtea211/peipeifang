@@ -51,6 +51,7 @@
 - 僅失去 Navigation Focus 時檢查目前 Input；有效且不同於已儲存值才呼叫 API。返回 Index、進入 Edit、切換 Tab 可觸發；Input Blur、鍵盤、Re-render、Alert／Menu／Sheet、仍在 Detail 的同 Tab 點擊、APP 背景不觸發。強制關閉可遺失未儲存換算值。
 - 換算儲存不阻擋離開；第一次失敗背景自動重試一次，第二次通知「單位換算未儲存」，Android Snackbar Long、iOS／Web Alert，無額外操作；通知不依賴 Detail 掛載。
 - 重新讀取發現配方被刪除：返回 Index、通知「此配方已被刪除」、Index 重讀、停止新的換算寫入。
+- P04：首次進入不存在、已刪除或無權存取的 Recipe ID，自動返回 Index 並移除無效 Detail 路由。Index 取得 Navigation Focus 後重讀，統一通知「無法開啟此配方」。Android 用 Snackbar Long，iOS／Web 用既有單鍵 Alert。無重試或復原操作，不揭露其他使用者資料。服務仍區分 found、missing、forbidden 與 deleted。實際讀取失敗沿用 noAdd 或背景重試。
 
 ## 06｜Edit
 - 使用 Detail 原始資料建立獨立 Draft，不額外讀取 API，不使用換算後材料或 latestQuantity 作為原始數量。
@@ -132,7 +133,7 @@ Menu 完整名稱，選取欄位、清單及 Detail 使用 Display Label；重�
 | 刪除確認、重名、未儲存變更 | Alert | Alert |
 | 刪除成功 | Snackbar 復原 | Alert 復原／確定 |
 | 刪除／復原首次失敗 | Snackbar 重試 | Alert 取消／重試 |
-| 第二次失敗、資料更新失敗、單位換算未儲存、配方已被刪除 | Snackbar 無額外操作 | Alert 僅必要關閉 |
+| 第二次失敗、資料更新失敗、單位換算未儲存、配方已被刪除、無法開啟此配方 | Snackbar 無額外操作 | Alert 僅必要關閉 |
 | 新增／編輯／另存成功 | 無 | 無 |
 
 Android 優先原生 Snackbar Long，遵循無障礙設定，不自行計時，新通知取代舊通知。實作前確認 Expo 版本及現有套件。iOS／Web 重用既有 Alert／showAlert，Web 按鈕限制先評估，不自行另建系統。名稱一般鍵盤、數量 Decimal Keyboard，確認鍵盤與表單／Sheet 操作，保留原生行為。
