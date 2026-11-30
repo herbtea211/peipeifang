@@ -263,3 +263,35 @@ iOS、Android 實機尚未複驗。
 - **Status**：已修正，Web 已驗證
 - **Related Files**：`src/components/recipe-ingredient-list.tsx`、`src/components/ui/list-item.tsx`
 - **Related Commit**：`feat: implement recipe creation and ingredient management`（R03）
+
+## ERR-012｜另存後 Browser Back 回到舊配方
+
+- **Error ID**：ERR-012
+- **Date**：2026-11-30
+- **Phase**：Page Integration｜Recipe R05
+- **Category**：Navigation
+- **Environment**：Expo Router 58.0.31、Chromium
+- **Symptom**：另存寫入成功並顯示新 Detail，但 Browser Back 觸發舊配方的無法開啟通知。
+- **Root Cause**：僅重設 React Navigation Stack，Web 瀏覽器前一個歷史項目仍指向舊配方。
+- **Solution**：Web 另存成功先返回 Index，等 Index 取得焦點後再推入新 Detail。原生使用完整 Stack 狀態重設為 Index 與新 Detail。
+- **Prevention**：涉及跨頁跳轉與堆疊清理時，分別驗證頁面返回及實際 Browser Back，並檢查中間是否觸發舊頁的通知。
+- **Verification**：Chromium 驗證原配方維持 Soft Deleted，新 Detail 的 Browser Back 直回 Index，未觸發舊配方通知。原生待實機。
+- **Status**：已修正，Web 已驗證
+- **Related Files**：`src/components/recipe-form.tsx`、`src/app/(tabs)/recipes/index.tsx`
+- **Related Commit**：`feat: implement recipe editing and save as`（R05）
+
+## ERR-013｜取消另存重名確認後保留舊授權
+
+- **Error ID**：ERR-013
+- **Date**：2026-11-30
+- **Phase**：Page Integration｜Recipe R05
+- **Category**：Data Consistency
+- **Environment**：Edit → Save As → 重名確認
+- **Symptom**：取消另存的重名確認後，下一次儲存仍可能沿用前一次的另存流程，略過原配方狀態檢查。
+- **Root Cause**：重名取消分支提前返回，未清理 `attempt.copy`。
+- **Solution**：主動取消時清理操作與授權，保留 Draft。只有 API 失敗或逾時的相同內容重試保留操作鍵。
+- **Prevention**：分開驗證使用者取消、API 失敗、逾時晚到成功及原配方於重試前復原。
+- **Verification**：Chromium 驗證取消後不寫入、再次儲存重新確認，原配方復原後正常更新；另存失敗、逾時與晚到成功仍可安全重試。
+- **Status**：已修正，Web 已驗證
+- **Related Files**：`src/components/recipe-form.tsx`
+- **Related Commit**：`feat: implement recipe editing and save as`（R05）

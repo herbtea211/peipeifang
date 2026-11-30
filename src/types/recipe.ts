@@ -18,6 +18,7 @@ export type RecipeDraft = Omit<IngredientDraft, 'id'> & { ingredients: Ingredien
 export type Recipe = RecipeIndexEntry & {
   originalQuantity: number;
   latestQuantity: number;
+  quantityRevision?: number;
   unit: string;
   ingredients: (Omit<IngredientDraft, 'quantity'> & {
     quantity: number;
@@ -29,6 +30,7 @@ export type Recipe = RecipeIndexEntry & {
 export type RecipeSnapshot = {
   recipes: (Recipe | RecipeIndexEntry)[];
   completedCreates?: Record<string, { fingerprint: string; recipeId: string }>;
+  completedUpdates?: Record<string, { fingerprint: string; recipeId: string }>;
 };
 
 export type RecipeReadResult =

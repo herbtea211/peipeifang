@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
-import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect, useIsFocused, useNavigation } from 'expo-router';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,6 +9,7 @@ import { RecipeUpdateNotice } from '@/components/recipe-update-notice';
 import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
+import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { useAuth } from '@/hooks/use-auth';
 import { listRecipes } from '@/services/mock-recipes';
 import type { RecipeIndexEntry } from '@/types/recipe';
@@ -20,6 +21,16 @@ export default function RecipesIndex() {
 
 function RecipeList({ userId }: { userId: string }) {
   const navigation = useNavigation();
+  const focused = useIsFocused();
+  const { copyDestination, setCopyDestination } = useContext(RecipeEditSnapshot);
+  useEffect(() => {
+    if (!focused || !copyDestination) return;
+    const frame = requestAnimationFrame(() => {
+      setCopyDestination(null);
+      router.push({ pathname: '/recipes/[id]', params: { id: copyDestination } });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [copyDestination, focused, setCopyDestination]);
   const request = useRef(0);
   const loaded = useRef(false);
   const retryingRef = useRef(false);

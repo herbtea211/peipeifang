@@ -17,9 +17,10 @@ export function validRecipeFields(fields: Omit<IngredientDraft, 'id'>, maxNameLe
     parseRecipeQuantity(fields.quantity) !== null && isRecipeUnit(fields.unit);
 }
 
-export function validRecipeDraft(draft: RecipeDraft) {
+export function validRecipeDraft(draft: RecipeDraft, originalName?: string) {
   const ids = new Set(draft.ingredients.map(({ id }) => id));
-  return validRecipeFields(draft, 30) && draft.ingredients.length > 0 &&
+  const maxNameLength = draft.name === originalName ? Math.max(30, originalName.length) : 30;
+  return validRecipeFields(draft, maxNameLength) && draft.ingredients.length > 0 &&
     ids.size === draft.ingredients.length &&
     draft.ingredients.every((item) => !!item.id && validRecipeFields(item, 20));
 }

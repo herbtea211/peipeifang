@@ -156,3 +156,9 @@
 - [ ] Android／iOS 實機驗證 Detail Decimal Keyboard、Safe Area、原生返回與手勢、切換 Tab、開啟對話框／Sheet、切到系統背景，確認只有真正離開 Detail 才保存有效新數量。
 - [ ] Android／iOS 以實機驗證立即切回 Detail、重新啟動後恢復 latestQuantity，以及故障注入時的非阻塞重試、Android Snackbar Long、iOS Alert 與讀屏。
 - [ ] 原生驗證配方已刪除的返回流程及帳號切換時舊通知不顯示。跨 Web 分頁及正式 API 同步維持 R01 界線。
+
+## Recipe R05
+
+- [ ] Android／iOS 實機驗證 Edit 的原生鍵盤、返回手勢、Dirty Guard、材料 Sheet、拖曳及讀屏。保留長材料清單於整體試用複驗。
+- [ ] 原生驗證儲存鎖定、noAdd 草稿恢復、App 重啟後資料、重名及另存 Alert。驗證另存後返回 Index 且無舊的編輯或刪除路由。
+- [ ] 原生及行動 Web 驗證直接進入 Edit、缺少原始快照、P05 無效 ID 返回堆疊與通知、帳號切換及持久化競態。跨分頁與正式 API 的界線沿用 R01。

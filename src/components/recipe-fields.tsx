@@ -10,11 +10,12 @@ import type { IngredientDraft } from '@/types/recipe';
 
 type Fields = Omit<IngredientDraft, 'id'>;
 
-export function RecipeFields({ fields, onChange, ingredient = false, disabled = false }: {
+export function RecipeFields({ fields, onChange, ingredient = false, disabled = false, originalName }: {
   fields: Fields;
   onChange: (fields: Fields) => void;
   ingredient?: boolean;
   disabled?: boolean;
+  originalName?: string;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const nameLabel = ingredient ? '材料名稱' : '配方名稱';
@@ -24,8 +25,11 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
     <View style={styles.fields}>
       <Input
         value={fields.name}
-        onChangeText={(name) => onChange({ ...fields, name })}
-        maxLength={ingredient ? 20 : 30}
+        onChangeText={(name) => {
+          if (name.length <= (ingredient ? 20 : 30) || name === originalName ||
+              (fields.name.length > 30 && name.length < fields.name.length)) onChange({ ...fields, name });
+        }}
+        maxLength={ingredient ? 20 : Math.max(30, originalName === fields.name ? fields.name.length : 0)}
         placeholder={nameLabel}
         accessibilityLabel={nameLabel}
         disabled={disabled}

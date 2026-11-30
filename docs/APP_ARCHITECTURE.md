@@ -16,7 +16,7 @@ Root Layout
     │   ├── Recipe Index
     │   ├── Add（新增配方與材料 Draft）
     │   ├── Detail（即時份量換算）
-    │   └── Edit（路由骨架）
+    │   └── Edit（編輯與另存）
     ├── Purchase Screen
     ├── Bottom Tab
     └── Bottom Sheet
@@ -32,7 +32,7 @@ Root 也保留原有 Expo 範例的獨立路由 `/starter` 與 `/explore`。這�
 | --- | --- | --- |
 | Root | `src/app/_layout.tsx` | 管理頂層 Stack，保留全域 Theme Provider 與啟動畫面。 |
 | Auth | `src/app/(auth)/_layout.tsx` | 管理 Login 與 Verification 的測試導覽。此 Stack 不顯示 Bottom Tab。 |
-| Main Tabs | `src/app/(tabs)/_layout.tsx` | 顯示配方與採購的 Bottom Tab，管理共用 Bottom Sheet。配方 Index／Detail 首次讀取失敗或 Add 儲存失敗時暫時隱藏 Tab。Tab Layout 也承載 Detail 背景工作的通知。 |
+| Main Tabs | `src/app/(tabs)/_layout.tsx` | 顯示配方與採購的 Bottom Tab，管理共用 Bottom Sheet。配方 Index／Detail 首次讀取失敗或 Add／Edit 儲存失敗時暫時隱藏 Tab。Tab Layout 也承載 Detail 背景工作的通知。 |
 | Recipes | `src/app/(tabs)/recipes/_layout.tsx` | 配方 Tab 的 Stack，Index 為初始頁，停用原生 header。 |
 | Starter | `src/app/(starter)/_layout.tsx` | 保留 Expo 範例原有的 Web 與原生分頁介面。 |
 
@@ -52,7 +52,7 @@ Expo Router 的括號群組不會出現在網址中。
 | `/recipes` | `src/app/(tabs)/recipes/index.tsx` |
 | `/recipes/add` | `src/app/(tabs)/recipes/add.tsx`，新增配方 |
 | `/recipes/:id` | `src/app/(tabs)/recipes/[id]/index.tsx`，完整讀取與即時換算 |
-| `/recipes/:id/edit` | `src/app/(tabs)/recipes/[id]/edit.tsx`，路由骨架 |
+| `/recipes/:id/edit` | `src/app/(tabs)/recipes/[id]/edit.tsx`，編輯與另存 |
 | `/purchase` | `src/app/(tabs)/purchase.tsx` |
 | `/starter` | `src/app/(starter)/starter.tsx` |
 | `/explore` | `src/app/(starter)/explore.tsx` |
@@ -74,10 +74,12 @@ Expo Router 的括號群組不會出現在網址中。
 ## Recipe 導覽與儲存
 
 - Add 使用 Stack 移除防護與 Tabs 的 tabPress 攔截。有未儲存變更時詢問，儲存中鎖定離開。材料 Modal 優先處理本身關閉。
-- Index、Detail 與 Add 共用 RecipeErrorScreen。Index／Detail 的按鈕直接重讀，Add 的按鈕恢復原 Draft，由使用者手動重新儲存。
+- Index、Detail、Add、Edit 共用 RecipeErrorScreen。讀取錯誤的按鈕直接重讀，儲存錯誤的按鈕恢復原 Draft，由使用者手動重新儲存。
 - Add 儲存成功返回 Index，清單在取得焦點後重讀。
 - Detail 依登入 User ID 與路由 Recipe ID 讀取，不依賴 Index 傳入資料。只在 Navigation Focus 重新讀取，並以請求代次和輸入版本保護畫面。Navigation Blur 或確定被 Stack 移除時，只在目前數量有效且改變時非阻塞寫入 latestQuantity。Input Blur 不寫入。
 - Detail 重新讀取確認配方已刪除時返回 Index 並通知。首次進入不存在、已刪除或無權存取的 ID，返回並重讀 Index，移除無效路由，透過 Tabs 統一通知「無法開啟此配方」。資料讀取失敗仍走既有錯誤流程。
+- 正常由 Detail 進 Edit 時，以 Recipes Stack 範圍的單次記憶體交接取得原始配方。Edit 建立獨立 Draft，URL 只傳 ID。直達或重整則以目前的 User ID 重讀完整配方；P05 已定案。未取得有效原始配方時，無效 Edit URL 沿用 P04，移除路由、返回並重讀 Index，再顯示中性通知。讀取失敗仍用 noAdd 重讀。
+- Add 與 Edit 共用 RecipeForm、材料 Sheet、Dirty Guard、儲存鎖定及 5 秒 API 預算。Edit 成功回原 Detail，另存成功移除舊 Detail 與 Edit。原生重設 Recipes Stack 為 Index 與新 Detail；Web 先返回 Index 註冊歷史，再推入新 Detail。
 - 背景更新失敗通知掛在依 Session User ID 區隔的 Tabs。舊帳號卸載後的背景工作不會在新帳號顯示通知。
 
 ## 未來規劃

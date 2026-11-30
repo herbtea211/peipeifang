@@ -35,6 +35,8 @@
 | Recipe | originalQuantity／latestQuantity／unit | number／number／string | 建立時必填 | 初始兩份量相同，完整讀取驗證兩個數量與固定單位。Detail 失去 Navigation Focus 時單獨更新有效且有變更的 latestQuantity |
 | Ingredient | id／recipeId／name／quantity／unit／sortOrder | string／string／string／number／string／number | 建立時必填 | ID 不依名稱，sortOrder 依 Draft 順序從 0 記錄 |
 | Recipe Snapshot | completedCreates | 操作鍵對 fingerprint 與 recipeId 的對照 | 舊快照可省略 | 與配方單一鍵寫入，以同操作鍵及內容回放已完成結果 |
+| Recipe Snapshot | completedUpdates | 操作鍵對 fingerprint 與 recipeId 的對照 | 舊快照可省略 | 與更新後的配方一起寫入。已完成操作回放成功且不重寫資料 |
+| Recipe | quantityRevision | number | 舊快照預設 0 | 製成單位變更時在同一寫入內遞增 |
 | Recipe Snapshot | recipes | (Recipe 或 RecipeIndexEntry)[] | 必填 | Index 相容舊清單資料。Detail 僅接受完整配方，驗證擁有者、原始與最新數量、固定單位、材料 ID、歸屬及排序，舊清單資料不補造 |
 
 ## 頁面資料需求
@@ -46,6 +48,7 @@
 | Verify | 驗證中 Email、OTP 與期限 | 重發 Challenge，保存 Session 後標記已使用 | Email → Challenge → User | 工作區 Auth 測試 |
 | Recipe Index | Mock Session、使用者的 Recipe 快照 | 無 | User → Recipes | Chromium 驗證隔離、排序、過濾、重整及錯誤重試 |
 | Add／材料 Sheet | 使用者快照及記憶體 Draft | 確認儲存時更新單一快照 | Recipe → Ingredients；操作鍵 → Recipe | Chromium 與故障注入驗證 |
+| Edit／另存 | Detail 原始配方，直接進入時讀取完整配方 | 確認儲存後整筆更新或建立新記錄 | Recipe → Ingredients；操作鍵 → Recipe | Chromium 與 Mock 故障注入 |
 | Recipe Detail | 依 User ID、Recipe ID 讀取完整配方及排序 | Navigation Blur 時有條件更新 latestQuantity | Recipe → Ingredients | Chromium 與服務故障注入驗證 |
 
 ## 已確認的資料關聯
@@ -63,11 +66,13 @@
 | --- | --- | --- |
 | 正式 Auth | 跨 Provider 帳號關聯與正式憑證模型 | Supabase Auth 規格與測試 |
 
-## R04 寫入順序與 R05 注意事項
+## Detail 與 Edit 寫入順序
 
 同一執行環境沿用每位使用者的序列寫入。每個配方只允許目前最新的更新或重試執行下一次寫入，進入佇列後再從最新快照更新單一欄位。Detail 讀取將待寫入的數量與已持久化的 latestQuantity 分開回傳。待寫入數量可作為本次畫面的初始顯示與變更基準，因此未再編輯即離開不會多寫一次。若該操作最終失敗，下次取得焦點會重讀持久化的值。配方已刪除或單位已不同即略過舊更新。失敗通知保留一次重試上限。
 
-R05 變更單位並重設 latestQuantity 時，必須沿用同一寫入佇列，並在重設時使此前的換算操作失效。單位比較可以拒絕不同單位的舊操作，但若更換後又改回原單位，仍須以重設代次或等價機制隔離舊操作。正式 API 的跨裝置一致性另行驗證。
+R05 在同一寫入佇列內比對最新單位。單位不變就保留當時的 latestQuantity，單位變更才原子重設數量並遞增 quantityRevision。持久化成功後，使舊代次的 pending 操作及讀取失效。換算操作必須同時符合目前配方單位和代次，單位改回原值也無法重放舊操作。取消或寫入失敗不遞增代次。正式 API 的跨裝置一致性另行驗證。
+
+Edit 保留原配方 ID、createdAt 及既有材料 ID，更新操作以獨立冪等紀錄保存。另存會產生新配方及材料 ID，初始 latestQuantity 等於 originalQuantity，保留原配方的 Soft Delete 狀態。兩種操作的舊成功回放均不覆蓋後來的資料。主動取消另存或另存重名確認會丟棄未送出的操作授權，下次儲存重新讀取原配方狀態。API 失敗或逾時仍保留相同內容的操作鍵。
 
 ## 重大調整紀錄
 

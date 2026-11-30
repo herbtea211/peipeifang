@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { LayoutSpacing, LightColors, MaxContentWidth, Typography } from '@/constants/theme';
+import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
 import { useAuth } from '@/hooks/use-auth';
 import { getRecipe, updateLatestQuantity } from '@/services/mock-recipes';
@@ -26,6 +27,7 @@ function Detail({ userId, id }: { userId: string; id: string }) {
   const navigation = useNavigation();
   const route = useRoute();
   const notify = useContext(RecipeNoticeContext);
+  const { setSnapshot } = useContext(RecipeEditSnapshot);
   const request = useRef(0);
   const editingRevision = useRef(0);
   const current = useRef<{ recipe: Recipe | null; input: string; baseline: number | null }>({
@@ -105,7 +107,7 @@ function Detail({ userId, id }: { userId: string; id: string }) {
       if (!latest || quantity === null || quantity === baseline) return;
 
       current.current.baseline = quantity;
-      void updateLatestQuantity(userId, id, latest.unit, quantity, () => notify('單位換算未儲存'));
+      void updateLatestQuantity(userId, id, latest.unit, quantity, () => notify('單位換算未儲存'), latest.quantityRevision ?? 0);
     }
     const clearFocus = navigation.addListener('focus', focus);
     const clearBlur = navigation.addListener('blur', blur);
@@ -149,7 +151,11 @@ function Detail({ userId, id }: { userId: string; id: string }) {
         onLeftIconPress={goBack}
         rightIcon={recipe ? 'edit' : undefined}
         rightIconAccessibilityLabel="編輯配方"
-        onRightIconPress={() => router.push({ pathname: '/recipes/[id]/edit', params: { id } })}
+        onRightIconPress={() => {
+          if (!recipe) return;
+          setSnapshot(recipe);
+          router.push({ pathname: '/recipes/[id]/edit', params: { id } });
+        }}
         scrollY={scrolled ? 1 : 0}
       />
       {recipe ? (

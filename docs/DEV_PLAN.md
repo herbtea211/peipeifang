@@ -99,8 +99,8 @@
 | R02 | Index 清單與空狀態 | Completed |
 | R03 | Add 與材料 Sheet | Completed |
 | R04 | Detail 與即時換算 | Completed |
-| R05 | Edit 與另存 | Ready |
-| R06 | 刪除、復原與平台通知 | 待開發 |
+| R05 | Edit 與另存 | Completed |
+| R06 | 刪除、復原與平台通知 | Ready |
 | R07 | 全頁錯誤與資料一致性整合 | 待開發 |
 | R08 | 整合與跨平台回歸 | 待開發 |
 
