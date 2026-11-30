@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, View, type AccessibilityActionEvent } from 'react-native';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 
@@ -11,6 +11,8 @@ export type ListItemProps = {
   labelDetail?: string;
   detail?: string;
   leftIcon?: string;
+  leading?: ReactNode;
+  actionLabel?: string;
   rightIcon?: string;
   onPress?: () => void;
   onDelete?: () => void;
@@ -35,6 +37,8 @@ export function ListItem({
   labelDetail,
   detail,
   leftIcon,
+  leading,
+  actionLabel,
   rightIcon,
   onPress,
   onDelete,
@@ -81,7 +85,7 @@ export function ListItem({
 
   const content = (
     <>
-      {left && <Icon symbol={left} size={iconSize} color={LightColors.primary} />}
+      {leading ?? (left && <Icon symbol={left} size={iconSize} color={LightColors.primary} />)}
       <View style={styles.main}>
         <ThemedText style={Typography.body} themeColor="text" numberOfLines={1} ellipsizeMode="tail">
           {label}
@@ -121,7 +125,7 @@ export function ListItem({
         <Pressable
           {...deleteAction}
           accessibilityRole="button"
-          accessibilityLabel={expanded ? `收合 ${label} 的刪除操作` : undefined}
+          accessibilityLabel={expanded ? `收合 ${label} 的刪除操作` : actionLabel}
           onPressIn={onDelete ? () => {
             didDrag.current = false;
             pressedWhileExpanded.current = expanded;

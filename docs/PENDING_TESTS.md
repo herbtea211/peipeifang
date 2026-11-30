@@ -143,3 +143,10 @@
 - [ ] **Android／iOS**　使用隔離的測試快照確認 App 重啟後保留、使用者隔離及登出再登入，並測試首次錯誤、隱藏 Tab、重試恢復和背景重讀保留畫面。
 - [ ] **Android Expo Go**　注入兩次連續背景讀取失敗，驗證已安裝 Expo UI 的原生 Snackbar Long、TalkBack 宣告及顯示位置。R06 另驗證含動作及取代行為。
 - [ ] **iOS、行動 Web 與讀屏**　驗證原生 Alert、重試文字按鈕、列表與導覽可及性及焦點。
+
+## Recipe R03
+
+- [ ] Android／iOS 實機確認 Decimal Keyboard、材料 Sheet Safe Area、鍵盤避讓與單位選擇。
+- [ ] Android 系統返回、iOS 返回手勢與原生 Alert 驗證 Add／Sheet 的取消、捨棄及儲存期間鎖定。
+- [ ] Android／iOS 實機驗證長按拖曳浮起、插入線、左滑、列表捲動和 VoiceOver／TalkBack 的移動與刪除動作。行動 Web 另驗證觸控手勢與輔助操作。
+- [ ] Android／iOS 實機驗證保存成功後重啟仍可讀取、儲存逾時、重試及儲存中斷。跨 Web 分頁同時寫入與裝置儲存耐久性仍有 R01 已知限制。

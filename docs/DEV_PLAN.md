@@ -97,14 +97,20 @@
 | --- | --- | --- |
 | R01 | 規格、設計對照、架構與平台能力盤點 | Completed |
 | R02 | Index 清單與空狀態 | Completed |
-| R03 | Add 與材料 Sheet | Ready |
-| R04 | Detail 與即時換算 | 待開發 |
+| R03 | Add 與材料 Sheet | Completed |
+| R04 | Detail 與即時換算 | Ready |
 | R05 | Edit 與另存 | 待開發 |
 | R06 | 刪除、復原與平台通知 | 待開發 |
 | R07 | 全頁錯誤與資料一致性整合 | 待開發 |
 | R08 | 整合與跨平台回歸 | 待開發 |
 
 R02～R06 各自驗證基礎錯誤處理與資料正確性。R07 集中驗證跨流程例外。每個任務單獨 Review，依指示提交，與 Codespaces／Expo Go 真機驗收並行。沿用既有 Light Mode Only。R02 已在現有 Recipes Tab 下建立 Recipes Stack，保留 `/recipes`、Auth Guard 與「採購」Tab。
+
+##### Recipe Module Review 與 UI/UX Refinement
+
+- 先完成 R01～R08，由使用者完整試用後統一進行 UI/UX Refinement。視覺差異、間距、尺寸及非阻斷性的操作體驗問題先記錄，留待該階段處理。
+- 功能規格錯誤、資料正確性問題及阻礙後續開發的架構問題，在當前階段修正。尚未執行的原生平台驗證維持待測。
+- 完整試用時驗證長材料清單的拖曳與捲動體驗。R04 實作完整配方讀取時，確認 RecipeSnapshot 的型別及對完整配方資料的驗證。
 
 ### Phase 4｜建立 UI Components
 

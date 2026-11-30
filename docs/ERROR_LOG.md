@@ -247,3 +247,19 @@ iOS、Android 實機尚未複驗。
 - **Status**：Mock 已修正並驗證，正式驗證碼輪替待串接
 - **Related Files**：`src/services/mock-auth.ts`、`docs/AUTH_SPEC.md`
 - **Related Commit**：`7fe24e6806a24a8e50dbfca4a986105986de76ec`
+
+## ERR-011｜材料列長按後拖曳中斷
+
+- **Error ID**：ERR-011
+- **Date**：2026-11-30
+- **Phase**：Page Integration｜Recipe R03
+- **Category**：Interaction
+- **Environment**：Chromium、Expo Web、材料清單
+- **Symptom**：長按排序把手可以進入拖曳狀態，游標移動後材料列未重新排序。
+- **Root Cause**：拖曳開始時把 ListItem 的 onPress 設為 undefined，使列由 Pressable 切換成 View，排序把手因此重新掛載。
+- **Solution**：拖曳中維持列與手勢節點結構，於事件回呼阻擋編輯。
+- **Prevention**：手勢進行期間保留節點身分，驗證長按後持續移動、放開、重新排序及保存順序。
+- **Verification**：Chromium 已複驗浮起、插入線、放開排序及持久化。iOS／Android 和行動 Web 待驗收。
+- **Status**：已修正，Web 已驗證
+- **Related Files**：`src/components/recipe-ingredient-list.tsx`、`src/components/ui/list-item.tsx`
+- **Related Commit**：`feat: implement recipe creation and ingredient management`（R03）

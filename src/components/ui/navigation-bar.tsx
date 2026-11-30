@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -21,6 +21,7 @@ export interface NavigationBarProps {
   showRightIcon?: boolean;
   leftIconDisabled?: boolean;
   rightIconDisabled?: boolean;
+  rightLoading?: boolean;
   onLeftIconPress?: () => void;
   onRightIconPress?: () => void;
   scrollY?: number;
@@ -42,6 +43,7 @@ export function NavigationBar({
   showRightIcon = true,
   leftIconDisabled = false,
   rightIconDisabled = false,
+  rightLoading = false,
   onLeftIconPress,
   onRightIconPress,
   scrollY = 0,
@@ -91,7 +93,7 @@ export function NavigationBar({
         )}
       </View>
       <View style={styles.iconSlot}>
-        {rightSymbol && (
+        {rightLoading ? <ActivityIndicator accessibilityLabel="儲存中" color={LightColors.primary} /> : rightSymbol && (
           <Pressable
             accessibilityRole={hasRightIconAction ? 'button' : undefined}
             accessibilityLabel={hasRightIconAction ? rightIconAccessibilityLabel : undefined}

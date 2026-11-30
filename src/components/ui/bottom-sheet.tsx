@@ -1,18 +1,19 @@
 import type { ReactNode } from 'react';
-import { Modal, ScrollView, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedView } from '@/components/themed-view';
 import { Button } from '@/components/ui/button';
-import { BorderRadius, LayoutSpacing, MaxContentWidth } from '@/constants/theme';
+import { BorderRadius, LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
 
 type BottomSheetProps = {
   visible: boolean;
+  customHeader?: boolean;
   onClose: () => void;
   children: ReactNode;
 };
 
-export function BottomSheet({ visible, onClose, children }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, children, customHeader }: BottomSheetProps) {
   return (
     <Modal
       visible={visible}
@@ -23,17 +24,20 @@ export function BottomSheet({ visible, onClose, children }: BottomSheetProps) {
       navigationBarTranslucent>
       <SafeAreaProvider>
         <SafeAreaView edges={['top']} style={styles.overlay}>
-          <ThemedView accessibilityViewIsModal style={styles.surface}>
-            <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.body}>
-              <ScrollView contentContainerStyle={styles.content}>{children}</ScrollView>
-              <Button
-                level="secondary"
-                label="關閉 Sheet"
-                showRightIcon={false}
-                onPress={onClose}
-              />
-            </SafeAreaView>
-          </ThemedView>
+          <KeyboardAvoidingView enabled={customHeader} behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.position}>
+            <ThemedView
+              accessibilityViewIsModal
+              style={[styles.surface, customHeader && styles.customSurface]}>
+              <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.body, customHeader && styles.customBody]}>
+                <ScrollView keyboardShouldPersistTaps={customHeader ? 'handled' : undefined} contentContainerStyle={styles.content}>
+                  {children}
+                </ScrollView>
+                {!customHeader && (
+                  <Button level="secondary" label="關閉 Sheet" showRightIcon={false} onPress={onClose} />
+                )}
+              </SafeAreaView>
+            </ThemedView>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </SafeAreaProvider>
     </Modal>
@@ -47,6 +51,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
+  position: { flex: 1, width: '100%', justifyContent: 'flex-end', alignItems: 'center' },
+  customBody: { padding: 0, flex: 1 },
+  customSurface: { height: '92%', maxHeight: '92%', backgroundColor: LightColors.background },
   surface: {
     width: '100%',
     maxWidth: MaxContentWidth,

@@ -14,11 +14,12 @@ Root Layout
 └── Main Tabs Layout
     ├── Recipes Stack
     │   ├── Recipe Index
-    │   ├── Add（路由骨架）
+    │   ├── Add（新增配方與材料 Draft）
     │   └── Detail（路由骨架）
     ├── Purchase Screen
     ├── Bottom Tab
     └── Bottom Sheet
+        ├── Recipe Ingredient Sheet
         └── Purchase Sheet Content
 ```
 
@@ -30,7 +31,7 @@ Root 也保留原有 Expo 範例的獨立路由 `/starter` 與 `/explore`。這�
 | --- | --- | --- |
 | Root | `src/app/_layout.tsx` | 管理頂層 Stack，保留全域 Theme Provider 與啟動畫面。 |
 | Auth | `src/app/(auth)/_layout.tsx` | 管理 Login 與 Verification 的測試導覽。此 Stack 不顯示 Bottom Tab。 |
-| Main Tabs | `src/app/(tabs)/_layout.tsx` | 顯示配方與採購的 Bottom Tab，管理共用 Bottom Sheet。配方首次讀取失敗時由 Index 暫時隱藏 Tab。 |
+| Main Tabs | `src/app/(tabs)/_layout.tsx` | 顯示配方與採購的 Bottom Tab，管理共用 Bottom Sheet。配方 Index 首次讀取失敗或 Add 儲存失敗時暫時隱藏 Tab。 |
 | Recipes | `src/app/(tabs)/recipes/_layout.tsx` | 配方 Tab 的 Stack，Index 為初始頁，停用原生 header。 |
 | Starter | `src/app/(starter)/_layout.tsx` | 保留 Expo 範例原有的 Web 與原生分頁介面。 |
 
@@ -48,7 +49,7 @@ Expo Router 的括號群組不會出現在網址中。
 | `/login` | `src/app/(auth)/login.tsx` |
 | `/verification` | `src/app/(auth)/verification.tsx` |
 | `/recipes` | `src/app/(tabs)/recipes/index.tsx` |
-| `/recipes/add` | `src/app/(tabs)/recipes/add.tsx`，路由骨架 |
+| `/recipes/add` | `src/app/(tabs)/recipes/add.tsx`，新增配方 |
 | `/recipes/:id` | `src/app/(tabs)/recipes/[id]/index.tsx`，路由骨架 |
 | `/purchase` | `src/app/(tabs)/purchase.tsx` |
 | `/starter` | `src/app/(starter)/starter.tsx` |
@@ -63,10 +64,16 @@ Expo Router 的括號群組不會出現在網址中。
 ## Bottom Sheet 規則
 
 - Main Tabs Layout 保存目前的 Sheet 內容。預設關閉，關閉時清空內容。
-- 採購 Screen 透過 hook 傳入內容，配方材料表單接入留待 R03。共用容器處理顯示、遮罩和關閉，頁面專屬內容留在對應的 Screen。
+- 採購與新增配方各自傳入 Sheet 內容。新增配方以自訂 header 和關閉攔截處理材料 Draft，採購沿用原 footer 關閉按鈕。共用容器處理顯示、遮罩和關閉，頁面專屬內容留在對應的 Screen。
 - 容器使用 React Native 的透明 Modal 與底部 Safe Area。展開時全頁遮罩覆蓋 Bottom Tab 並攔截操作。按「關閉 Sheet」後可繼續使用分頁。
-- 目前以測試按鈕觸發。未來預計在容器內加入向上滑動展開、向下滑動收合與動畫。
+- 採購保有測試按鈕。新增配方的材料新增與編輯共用 Sheet。關閉先檢查 Sheet Draft，確認後才更新配方 Draft。
 - P2-03 評估後保留 React Native `Modal`。現階段維持既有的跨平台遮罩、關閉策略和尺寸控制，暫緩採用 Expo Router `formSheet` 或 Expo UI `BottomSheet`。
+
+## Recipe 導覽與儲存
+
+- Add 使用 Stack 移除防護與 Tabs 的 tabPress 攔截。有未儲存變更時詢問，儲存中鎖定離開。材料 Modal 優先處理本身關閉。
+- Index 與 Add 共用 RecipeErrorScreen。Index 的按鈕直接重讀，Add 的按鈕恢復原 Draft，由使用者手動重新儲存。
+- Add 儲存成功返回 Index，清單在取得焦點後重讀。
 
 ## 未來規劃
 

@@ -17,6 +17,7 @@
 | Mock Session | 保存目前模擬登入 | 啟動與登出 |
 | OTP Challenge | 驗證及限制重發 | 登入與驗證 |
 | Recipe Index Entry | 目前使用者的有效配方清單 | R02 Recipe Index |
+| Recipe／Ingredient | 保存已建立配方、比例基準與材料排序 | R03 Add 與材料 Sheet |
 
 ## 已確認的資料欄位
 
@@ -31,6 +32,9 @@
 | Verify UI | code | string | 表單狀態 | 六位數字，Mock 固定碼不持久保存 |
 | Recipe Index Entry | id／userId／name／createdAt | string | 必填 | 路由識別、擁有者、顯示名稱與建立時間排序 |
 | Recipe Index Entry | deletedAt | string 或 null | 必填 | null 表示有效，刪除項不顯示 |
+| Recipe | originalQuantity／latestQuantity／unit | number／number／string | 建立時必填 | 初始兩份量相同，建置時驗證 23 種固定單位 |
+| Ingredient | id／recipeId／name／quantity／unit／sortOrder | string／string／string／number／string／number | 建立時必填 | ID 不依名稱，sortOrder 依 Draft 順序從 0 記錄 |
+| Recipe Snapshot | completedCreates | 操作鍵對 fingerprint 與 recipeId 的對照 | 舊快照可省略 | 與配方單一鍵寫入，以同操作鍵及內容回放已完成結果 |
 
 ## 頁面資料需求
 
@@ -40,6 +44,7 @@
 | Login | 同 Email 的重發限制 | 建立 OTP Challenge 與驗證中 Email，或社群 Session | Email → Challenge／User | 工作區 Auth 測試 |
 | Verify | 驗證中 Email、OTP 與期限 | 重發 Challenge，保存 Session 後標記已使用 | Email → Challenge → User | 工作區 Auth 測試 |
 | Recipe Index | Mock Session、使用者的 Recipe 快照 | 無 | User → Recipes | Chromium 驗證隔離、排序、過濾、重整及錯誤重試 |
+| Add／材料 Sheet | 使用者快照及記憶體 Draft | 確認儲存時更新單一快照 | Recipe → Ingredients；操作鍵 → Recipe | Chromium 與故障注入驗證 |
 
 ## 已確認的資料關聯
 
@@ -48,6 +53,7 @@
 | Mock Session | Mock User | 一個 Session 指向一個目前使用者 | Start、Login、Verify、配方 |
 | OTP Challenge | Email | 每個 Email 一筆目前請求 | Login、Verify |
 | Mock User | Recipe Index Entry | 一位使用者可擁有多筆配方，使用獨立的版本化快照鍵 | Recipe Index |
+| Recipe | Ingredient | 一對多，共用快照寫入，留存材料 ID 及排序 | Add／材料 Sheet |
 
 ## 尚未確認的需求
 
