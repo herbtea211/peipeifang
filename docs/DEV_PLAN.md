@@ -96,15 +96,15 @@
 | 任務 | 交付 | 狀態 |
 | --- | --- | --- |
 | R01 | 規格、設計對照、架構與平台能力盤點 | Completed |
-| R02 | Index 清單與空狀態 | Ready |
-| R03 | Add 與材料 Sheet | 待開發 |
+| R02 | Index 清單與空狀態 | Completed |
+| R03 | Add 與材料 Sheet | Ready |
 | R04 | Detail 與即時換算 | 待開發 |
 | R05 | Edit 與另存 | 待開發 |
 | R06 | 刪除、復原與平台通知 | 待開發 |
 | R07 | 全頁錯誤與資料一致性整合 | 待開發 |
 | R08 | 整合與跨平台回歸 | 待開發 |
 
-R02～R06 各自驗證基礎錯誤處理與資料正確性。R07 集中驗證跨流程例外。每個任務單獨 Review，依指示提交，與 Codespaces／Expo Go 真機驗收並行。沿用既有 Light Mode Only。R02 在現有 Recipes Tab 下建立 Recipes Stack，保留 `/recipes`、Auth Guard 與「採購」Tab。
+R02～R06 各自驗證基礎錯誤處理與資料正確性。R07 集中驗證跨流程例外。每個任務單獨 Review，依指示提交，與 Codespaces／Expo Go 真機驗收並行。沿用既有 Light Mode Only。R02 已在現有 Recipes Tab 下建立 Recipes Stack，保留 `/recipes`、Auth Guard 與「採購」Tab。
 
 ### Phase 4｜建立 UI Components
 

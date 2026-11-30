@@ -136,3 +136,10 @@
 - [ ] 實機複驗 OTP AutoFill、系統鍵盤關閉後重新喚起，以及螢幕閱讀器回饋。
 
 - [ ] **UI-06／Android Expo Go**　輸入 12，確認只顯示六格數字、原生小字不再重疊。複驗原生數字鍵盤、AutoFill 與無障礙操作。opacity: 0 為待驗收方案，重疊原因尚未確認。
+
+## Recipe R02
+
+- [ ] **Android／iOS**　實機確認首次進配方、切換 Tab、系統返回或 iOS 返回手勢、Safe Area、長清單捲動及長名稱。
+- [ ] **Android／iOS**　使用隔離的測試快照確認 App 重啟後保留、使用者隔離及登出再登入，並測試首次錯誤、隱藏 Tab、重試恢復和背景重讀保留畫面。
+- [ ] **Android Expo Go**　注入兩次連續背景讀取失敗，驗證已安裝 Expo UI 的原生 Snackbar Long、TalkBack 宣告及顯示位置。R06 另驗證含動作及取代行為。
+- [ ] **iOS、行動 Web 與讀屏**　驗證原生 Alert、重試文字按鈕、列表與導覽可及性及焦點。

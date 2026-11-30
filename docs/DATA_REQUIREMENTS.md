@@ -16,6 +16,7 @@
 | Mock User | 識別測試使用者 | Auth 登入流程 |
 | Mock Session | 保存目前模擬登入 | 啟動與登出 |
 | OTP Challenge | 驗證及限制重發 | 登入與驗證 |
+| Recipe Index Entry | 目前使用者的有效配方清單 | R02 Recipe Index |
 
 ## 已確認的資料欄位
 
@@ -23,11 +24,13 @@
 | --- | --- | --- | --- | --- |
 | Mock User | id／provider | string／email、apple、google | 必填 | 正規化 Email 或 Provider 決定 Mock 身分 |
 | Mock User | email | string | Email 登入時提供 | 社群登入使用固定 Mock 身分 |
-| Mock Session | user | MockSession user | 必填 | AsyncStorage 僅保存 Mock Session |
+| Mock Session | user | MockSession user | 必填 | 使用獨立的 AsyncStorage Session 鍵 |
 | OTP Challenge | email／expiresAt／resendAt | string／number／number | 必填 | Email 為記憶體索引，時間為毫秒 |
 | OTP Challenge | used／saving | boolean／boolean | 必填 | Session 保存完成後才消耗，保存期間鎖定同一 Challenge |
 | Auth Context | verificationEmail | string 或 null | 暫存 | Login 與 Verify 共用，範圍限目前驗證流程的記憶體 |
 | Verify UI | code | string | 表單狀態 | 六位數字，Mock 固定碼不持久保存 |
+| Recipe Index Entry | id／userId／name／createdAt | string | 必填 | 路由識別、擁有者、顯示名稱與建立時間排序 |
+| Recipe Index Entry | deletedAt | string 或 null | 必填 | null 表示有效，刪除項不顯示 |
 
 ## 頁面資料需求
 
@@ -36,7 +39,7 @@
 | Start | Mock Session | 恢復共用 Session | Session → User | 工作區 Auth 測試 |
 | Login | 同 Email 的重發限制 | 建立 OTP Challenge 與驗證中 Email，或社群 Session | Email → Challenge／User | 工作區 Auth 測試 |
 | Verify | 驗證中 Email、OTP 與期限 | 重發 Challenge，保存 Session 後標記已使用 | Email → Challenge → User | 工作區 Auth 測試 |
-| 配方分頁 | Mock Session | 登出時清除 Session | Session → User | 工作區 Auth 測試 |
+| Recipe Index | Mock Session、使用者的 Recipe 快照 | 無 | User → Recipes | Chromium 驗證隔離、排序、過濾、重整及錯誤重試 |
 
 ## 已確認的資料關聯
 
@@ -44,6 +47,7 @@
 | --- | --- | --- | --- |
 | Mock Session | Mock User | 一個 Session 指向一個目前使用者 | Start、Login、Verify、配方 |
 | OTP Challenge | Email | 每個 Email 一筆目前請求 | Login、Verify |
+| Mock User | Recipe Index Entry | 一位使用者可擁有多筆配方，使用獨立的版本化快照鍵 | Recipe Index |
 
 ## 尚未確認的需求
 
