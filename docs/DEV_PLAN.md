@@ -100,8 +100,8 @@
 | R03 | Add 與材料 Sheet | Completed |
 | R04 | Detail 與即時換算 | Completed |
 | R05 | Edit 與另存 | Completed |
-| R06 | 刪除、復原與平台通知 | Ready |
-| R07 | 全頁錯誤與資料一致性整合 | 待開發 |
+| R06 | 刪除、復原與平台通知 | Completed |
+| R07 | 全頁錯誤與資料一致性整合 | Ready |
 | R08 | 整合與跨平台回歸 | 待開發 |
 
 R02～R06 各自驗證基礎錯誤處理與資料正確性。R07 集中驗證跨流程例外。每個任務單獨 Review，依指示提交，與 Codespaces／Expo Go 真機驗收並行。沿用既有 Light Mode Only。R02 已在現有 Recipes Tab 下建立 Recipes Stack，保留 `/recipes`、Auth Guard 與「採購」Tab。

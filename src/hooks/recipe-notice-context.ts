@@ -1,3 +1,9 @@
 import { createContext } from 'react';
 
-export const RecipeNoticeContext = createContext<(message: string) => void>(() => {});
+export type NotifyRecipe = (message: string, action?: {
+  label: string;
+  onPress: () => void;
+  cancelLabel?: string;
+}) => void;
+
+export const RecipeNoticeContext = createContext<NotifyRecipe>(() => {});

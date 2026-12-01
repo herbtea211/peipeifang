@@ -2,6 +2,10 @@
 
 本文件記錄目前的路由、Layout 職責與導覽規則。開發階段與進度由 [DEV_PLAN.md](./DEV_PLAN.md) 維護。
 
+## 開發原則
+
+優先讓產品規格適應原生能力，而非為非必要的互動差異增加技術複雜度。此原則適用於整個專案及所有開發階段。產品規格與原生能力有衝突時，先評估調整規格的可行性，經 Product Owner 確認後再執行。
+
 ## 已實作的頁面架構
 
 ```text
@@ -80,7 +84,9 @@ Expo Router 的括號群組不會出現在網址中。
 - Detail 重新讀取確認配方已刪除時返回 Index 並通知。首次進入不存在、已刪除或無權存取的 ID，返回並重讀 Index，移除無效路由，透過 Tabs 統一通知「無法開啟此配方」。資料讀取失敗仍走既有錯誤流程。
 - 正常由 Detail 進 Edit 時，以 Recipes Stack 範圍的單次記憶體交接取得原始配方。Edit 建立獨立 Draft，URL 只傳 ID。直達或重整則以目前的 User ID 重讀完整配方；P05 已定案。未取得有效原始配方時，無效 Edit URL 沿用 P04，移除路由、返回並重讀 Index，再顯示中性通知。讀取失敗仍用 noAdd 重讀。
 - Add 與 Edit 共用 RecipeForm、材料 Sheet、Dirty Guard、儲存鎖定及 5 秒 API 預算。Edit 成功回原 Detail，另存成功移除舊 Detail 與 Edit。原生重設 Recipes Stack 為 Index 與新 Detail；Web 先返回 Index 註冊歷史，再推入新 Detail。
-- 背景更新失敗通知掛在依 Session User ID 區隔的 Tabs。舊帳號卸載後的背景工作不會在新帳號顯示通知。
+- Index 沿用 ListItem 左滑與刪除確認，持久化成功才更新清單和 Empty State。成功寫入使舊清單讀取失效，Index 取得焦點時仍重讀。P07 復原成功後，各平台直接更新 Index，配方依原排序顯示，無額外成功通知。
+- P06：依 Session User ID 掛載一個 Android Expo UI SnackbarHost。R02／R04 背景訊息與 R06 復原／重試一起進入原生佇列，採 Long 及原生動作，無優先權。已安裝的 Expo UI 58.0.28 沒有公開的 dismiss、replace 或清空佇列 API，Host 卸載會取消原生 coroutine。
+- iOS 沿用原生 Alert，Web 沿用瀏覽器 dialog，由訊息說明確認所對應的操作。動作只消耗一次，綁定 Session 和刪除週期。切換帳號時舊通知回呼失效，已送出的寫入仍只作用於原帳號。
 
 ## 未來規劃
 

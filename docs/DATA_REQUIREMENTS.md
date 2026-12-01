@@ -36,7 +36,9 @@
 | Ingredient | id／recipeId／name／quantity／unit／sortOrder | string／string／string／number／string／number | 建立時必填 | ID 不依名稱，sortOrder 依 Draft 順序從 0 記錄 |
 | Recipe Snapshot | completedCreates | 操作鍵對 fingerprint 與 recipeId 的對照 | 舊快照可省略 | 與配方單一鍵寫入，以同操作鍵及內容回放已完成結果 |
 | Recipe Snapshot | completedUpdates | 操作鍵對 fingerprint 與 recipeId 的對照 | 舊快照可省略 | 與更新後的配方一起寫入。已完成操作回放成功且不重寫資料 |
-| Recipe | quantityRevision | number | 舊快照預設 0 | 製成單位變更時在同一寫入內遞增 |
+| Recipe Index Entry | deletionRevision | number | 舊快照預設 0 | 每次成功刪除或復原遞增，限制動作作用於原週期 |
+| Recipe Snapshot | completedDeletions | 操作鍵對配方 ID、動作及起始代次的對照 | 舊快照可省略 | 和配方狀態一併保存，已完成動作不再次寫入 |
+| Recipe | quantityRevision | number | 舊快照預設 0 | 製成單位變更或軟刪除成功時，在同一寫入內遞增 |
 | Recipe Snapshot | recipes | (Recipe 或 RecipeIndexEntry)[] | 必填 | Index 相容舊清單資料。Detail 僅接受完整配方，驗證擁有者、原始與最新數量、固定單位、材料 ID、歸屬及排序，舊清單資料不補造 |
 
 ## 頁面資料需求
@@ -46,7 +48,7 @@
 | Start | Mock Session | 恢復共用 Session | Session → User | 工作區 Auth 測試 |
 | Login | 同 Email 的重發限制 | 建立 OTP Challenge 與驗證中 Email，或社群 Session | Email → Challenge／User | 工作區 Auth 測試 |
 | Verify | 驗證中 Email、OTP 與期限 | 重發 Challenge，保存 Session 後標記已使用 | Email → Challenge → User | 工作區 Auth 測試 |
-| Recipe Index | Mock Session、使用者的 Recipe 快照 | 無 | User → Recipes | Chromium 驗證隔離、排序、過濾、重整及錯誤重試 |
+| Recipe Index | Mock Session、使用者的 Recipe 快照 | 確認刪除或操作復原時更新快照 | User → Recipes | Chromium 驗證隔離、排序、過濾、重整及錯誤重試 |
 | Add／材料 Sheet | 使用者快照及記憶體 Draft | 確認儲存時更新單一快照 | Recipe → Ingredients；操作鍵 → Recipe | Chromium 與故障注入驗證 |
 | Edit／另存 | Detail 原始配方，直接進入時讀取完整配方 | 確認儲存後整筆更新或建立新記錄 | Recipe → Ingredients；操作鍵 → Recipe | Chromium 與 Mock 故障注入 |
 | Recipe Detail | 依 User ID、Recipe ID 讀取完整配方及排序 | Navigation Blur 時有條件更新 latestQuantity | Recipe → Ingredients | Chromium 與服務故障注入驗證 |
@@ -73,6 +75,12 @@
 R05 在同一寫入佇列內比對最新單位。單位不變就保留當時的 latestQuantity，單位變更才原子重設數量並遞增 quantityRevision。持久化成功後，使舊代次的 pending 操作及讀取失效。換算操作必須同時符合目前配方單位和代次，單位改回原值也無法重放舊操作。取消或寫入失敗不遞增代次。正式 API 的跨裝置一致性另行驗證。
 
 Edit 保留原配方 ID、createdAt 及既有材料 ID，更新操作以獨立冪等紀錄保存。另存會產生新配方及材料 ID，初始 latestQuantity 等於 originalQuantity，保留原配方的 Soft Delete 狀態。兩種操作的舊成功回放均不覆蓋後來的資料。主動取消另存或另存重名確認會丟棄未送出的操作授權，下次儲存重新讀取原配方狀態。API 失敗或逾時仍保留相同內容的操作鍵。
+
+## Delete／Restore 寫入順序
+
+Delete 和 Restore 在每位使用者的序列佇列內重讀快照並核對擁有者、狀態、週期及操作鍵。操作紀錄、代次與新資料以同一次 AsyncStorage 快照寫入保存。刪除保留材料、ID、建立時間與數量；復原保留原建立時間，以最新有效名稱集合決定是否加尾碼。手動重試沿用原鍵；已完成的動作只在仍相符的週期回報當前資料。
+
+刪除成功後提高 quantityRevision，復原保留遞增後的版本及最新數量。待寫入值、進行中的讀取與舊 Detail 請求因此無法在復原後覆蓋資料。換算與刪除依同一佇列順序執行。正式 API 仍需驗證交易、權限、冪等及跨裝置一致性。
 
 ## 重大調整紀錄
 

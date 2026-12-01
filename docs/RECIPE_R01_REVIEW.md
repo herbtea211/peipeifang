@@ -10,6 +10,8 @@
 
 2026-11-30 核准產品規格、Recipes Stack 與依 User ID 使用 AsyncStorage 單一快照的 Mock API 持久化方案。R01 為 Completed，R02 為 Ready，等待下一階段開發指令。剩餘技術風險依各任務驗證。
 
+> R06 後續決策 P06 已定案採用 Android 原生 Snackbar 佇列。下方 Host 取代、清空舊通知及最新通知限制為 R01 的歷史評估，現行規格與驗收條件見 [RECIPE_SPEC](./RECIPE_SPEC.md#12platform-behavior)。
+
 ## 1. 設計圖對照
 
 路徑相對於 `Recipe.zip`。共 14 張 PNG，加上對話補圖。資產原檔保留到所屬任務選用。下表的元件欄為預計重用。

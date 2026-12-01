@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from '
 import { RecipeUpdateNotice } from '@/components/recipe-update-notice';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { LightColors, Typography } from '@/constants/theme';
-import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
+import { RecipeNoticeContext, type NotifyRecipe } from '@/hooks/recipe-notice-context';
 import { useAuth } from '@/hooks/use-auth';
 import { RecipeTabGuardContext, type RecipeTabGuard } from '@/hooks/recipe-tab-guard';
 import { OpenBottomSheetContext, type BottomSheetOptions } from '@/hooks/use-bottom-sheet';
@@ -15,20 +15,24 @@ export default function MainTabsLayout() {
 }
 
 function UserTabs() {
-  const [notice, setNotice] = useState<{ id: number; message: string } | null>(null);
-  const noticeSequence = useRef(0);
+  const notice = useRef<NotifyRecipe>(null);
   const active = useRef(false);
   useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; };
   }, []);
-  const notify = useCallback((message: string) => {
-    if (active.current) setNotice({ id: ++noticeSequence.current, message });
+  const notify = useCallback<NotifyRecipe>((message, action) => {
+    if (!active.current) return;
+    let used = false;
+    notice.current?.(message, action && {
+      ...action,
+      onPress: () => {
+        if (!active.current || used) return;
+        used = true;
+        action.onPress();
+      },
+    });
   }, []);
-  const noticeId = notice?.id;
-  const dismissNotice = useCallback(() => {
-    setNotice((current) => current?.id === noticeId ? null : current);
-  }, [noticeId]);
   const [sheet, setSheet] = useState<{ content: ReactNode; options?: BottomSheetOptions } | null>(null);
 
   const openSheet = useCallback((content: ReactNode, options?: BottomSheetOptions) => {
@@ -71,7 +75,7 @@ function UserTabs() {
           </BottomSheet>
         </OpenBottomSheetContext.Provider>
       </RecipeTabGuardContext.Provider>
-      {notice && <RecipeUpdateNotice key={notice.id} message={notice.message} onDismiss={dismissNotice} />}
+      <RecipeUpdateNotice ref={notice} />
     </RecipeNoticeContext.Provider>
   );
 }

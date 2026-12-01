@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Recipe, RecipeDraft, RecipeIndexEntry, RecipeReadResult, RecipeSnapshot } from '@/types/recipe';
+import type { Recipe, RecipeDeletionOperation, RecipeDraft, RecipeIndexEntry, RecipeReadResult, RecipeSnapshot } from '@/types/recipe';
 
 import { isRecipeUnit, parseRecipeQuantity, validRecipeDraft } from '@/utils/recipe-validation';
 
@@ -15,6 +15,7 @@ function isIndexEntry(value: unknown): value is RecipeIndexEntry {
   return typeof entry.id === 'string' && typeof entry.userId === 'string' &&
     typeof entry.name === 'string' && typeof entry.createdAt === 'string' &&
     Number.isFinite(Date.parse(entry.createdAt)) &&
+    (entry.deletionRevision === undefined || (Number.isSafeInteger(entry.deletionRevision) && entry.deletionRevision >= 0)) &&
     (entry.deletedAt === null || typeof entry.deletedAt === 'string');
 }
 
@@ -29,12 +30,15 @@ async function readSnapshot(userId: string): Promise<RecipeSnapshot> {
   return { ...snapshot, recipes: snapshot.recipes };
 }
 
-export async function listRecipes(userId: string): Promise<RecipeIndexEntry[]> {
-  // TODO: Read the authenticated user's recipe index from the production API.
-  const snapshot = await readSnapshot(userId);
+function activeRecipes(snapshot: RecipeSnapshot, userId: string): RecipeIndexEntry[] {
   return snapshot.recipes
     .filter((entry) => entry.userId === userId && entry.deletedAt === null)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+export async function listRecipes(userId: string): Promise<RecipeIndexEntry[]> {
+  // TODO: Read the authenticated user's recipe index from the production API.
+  return activeRecipes(await readSnapshot(userId), userId);
 }
 
 const writes = new Map<string, Promise<void>>();
@@ -139,6 +143,16 @@ export async function getRecipe(userId: string, id: string): Promise<RecipeReadR
     readers.delete(reader);
     if (!readers.size) quantityReads.delete(key);
   }
+}
+
+function refreshQuantityReaders(userId: string, recipe: Recipe) {
+  const key = quantityKey(userId, recipe.id);
+  const update = quantityUpdates.get(key);
+  if (update && update.revision !== recipe.quantityRevision) {
+    update.state = 'skipped';
+    quantityUpdates.delete(key);
+  }
+  quantityReads.get(key)?.forEach((reader) => { reader.reset = true; });
 }
 
 export function updateLatestQuantity(
@@ -329,15 +343,54 @@ export function updateRecipe(userId: string, id: string, key: string, draft: Rec
       recipes: snapshot.recipes.map((entry) => entry === previous ? recipe : entry),
       completedUpdates: { ...snapshot.completedUpdates, [key]: { fingerprint: target.fingerprint, recipeId: id } },
     } satisfies RecipeSnapshot));
-    if (reset) {
-      const key = quantityKey(userId, id);
-      const operation = quantityUpdates.get(key);
-      if (operation && operation.revision !== recipe.quantityRevision) {
-        operation.state = 'skipped';
-        quantityUpdates.delete(key);
-      }
-      quantityReads.get(key)?.forEach((reader) => { reader.reset = true; });
-    }
+    if (reset) refreshQuantityReaders(userId, recipe);
     return 'saved' as const;
+  });
+}
+
+export function changeRecipeDeletion(userId: string, { id, key, revision, kind }: RecipeDeletionOperation) {
+  return serializeWrite(userId, async () => {
+    const snapshot = await readSnapshot(userId);
+    const matches = snapshot.recipes.filter((entry) => entry.id === id && entry.userId === userId);
+    if (matches.length > 1) throw new Error('Duplicate recipe ID');
+    const [previous] = matches;
+    if (!previous) return null;
+    if (!isCompleteRecipe(previous) ||
+        (previous.deletedAt !== null && !Number.isFinite(Date.parse(previous.deletedAt)))) {
+      throw new Error('Invalid recipe for deletion or restoration');
+    }
+
+    const deleting = kind === 'delete';
+    const currentRevision = previous.deletionRevision ?? 0;
+    const completed = snapshot.completedDeletions;
+    if (completed && Object.hasOwn(completed, key)) {
+      const saved = completed[key];
+      if (saved.id !== id || saved.kind !== kind || saved.revision !== revision) {
+        throw new Error('Invalid deletion replay');
+      }
+      if (currentRevision !== revision + 1 || (previous.deletedAt !== null) !== deleting) return null;
+      refreshQuantityReaders(userId, previous);
+      return activeRecipes(snapshot, userId);
+    }
+    if (revision !== currentRevision || (previous.deletedAt === null) !== deleting) return null;
+
+    const recipe: Recipe = {
+      ...previous,
+      name: deleting ? previous.name : availableName(snapshot, userId, previous.name, id),
+      deletedAt: deleting ? new Date().toISOString() : null,
+      deletionRevision: revision + 1,
+      quantityRevision: (previous.quantityRevision ?? 0) + (deleting ? 1 : 0),
+    };
+
+    const next: RecipeSnapshot = {
+      ...snapshot,
+      recipes: snapshot.recipes.map((entry) => entry === previous ? recipe : entry),
+      completedDeletions: { ...completed, [key]: { id, revision, kind } },
+    };
+
+    // TODO: Apply the owner's lifecycle transition and operation record in one production transaction.
+    await AsyncStorage.setItem(storageKey(userId), JSON.stringify(next));
+    refreshQuantityReaders(userId, recipe);
+    return activeRecipes(next, userId);
   });
 }

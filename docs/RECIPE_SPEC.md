@@ -30,8 +30,9 @@
 - 無資料顯示原設計 Empty State 插圖，保留 NavigationBar／Bottom Tab，不自行新增文字按鈕。
 - 有資料重用 ListItem，顯示名稱、右側進入 Detail Icon，點擊進入 Detail。
 - 左滑刪除重用既有元件；先確認 Alert，取消無變更，確認呼叫 API；不得宣稱無法復原。成功移除，最後一筆刪除後顯示 Empty State。
-- 刪除成功：Android Snackbar（復原）；iOS／Web Alert（復原、確定）。Android Long Duration，遵循平台及無障礙設定，不自建計時器；新通知取代舊通知，不排隊，只保留最新操作入口。
+- 刪除成功：Android Snackbar（復原）；iOS／Web Alert（復原、確定）。Android Long Duration，遵循平台及無障礙設定，不自建計時器；依 P06 使用原生 Snackbar 佇列。
 - 刪除失敗：原配方保留；第一次提供一次重試（Android Snackbar；iOS／Web Alert 取消、重試），第二次僅通知；重新發起刪除重設重試次數。
+- 復原成功（P07）：Android／iOS／Web 直接更新 Index，配方依原排序顯示，無額外成功通知。
 - 復原：保留 ID、createdAt、材料、排序、關聯，回原排序位置；名稱衝突自動加可用編號，不確認。失敗維持刪除狀態，第一次提供重試，第二次僅通知。
 
 ## 04｜Add
@@ -133,11 +134,12 @@ Menu 完整名稱，選取欄位、清單及 Detail 使用 Display Label；重�
 |---|---|---|
 | 刪除確認、重名、未儲存變更 | Alert | Alert |
 | 刪除成功 | Snackbar 復原 | Alert 復原／確定 |
+| 復原成功（P07） | 無 | 無 |
 | 刪除／復原首次失敗 | Snackbar 重試 | Alert 取消／重試 |
 | 第二次失敗、資料更新失敗、單位換算未儲存、配方已被刪除、無法開啟此配方 | Snackbar 無額外操作 | Alert 僅必要關閉 |
 | 新增／編輯／另存成功 | 無 | 無 |
 
-Android 優先原生 Snackbar Long，遵循無障礙設定，不自行計時，新通知取代舊通知。實作前確認 Expo 版本及現有套件。iOS／Web 重用既有 Alert／showAlert，Web 按鈕限制先評估，不自行另建系統。名稱一般鍵盤、數量 Decimal Keyboard，確認鍵盤與表單／Sheet 操作，保留原生行為。
+Android 優先原生 Snackbar Long，遵循無障礙設定，不自行計時。P06 接受 Android 原生佇列，刪除、復原及一般背景通知共用佇列。各通知可操作自己的刪除週期，沒有最新通知優先權。已使用的動作、過期週期或舊帳號的動作不得啟動新的有效寫入。實作前確認 Expo 版本及現有套件。iOS／Web 重用既有 Alert／showAlert，Web 原生按鈕由瀏覽器決定，透過訊息說明確認動作。名稱一般鍵盤、數量 Decimal Keyboard，確認鍵盤與表單／Sheet 操作，保留原生行為。
 
 ## 13｜Component Reuse
 盤點 NavigationBar、Button、Input、Menu、ListItem、Bottom Sheet、Alert、Icon、原生 ActivityIndicator、Android Snackbar。沿用 Colors、Typography、Spacing、BorderRadius、Shadows，延續 Light Mode Only。共用元件不足先確認 Props 與能力、最小修改、Auth 影響及 Regression Test。不為單頁建立重複 Token。
@@ -146,6 +148,8 @@ Android 優先原生 Snackbar Long，遵循無障礙設定，不自行計時，�
 ### Index
 - [ ] Empty／List、建立時間降冪、編輯不改排序、Add／Detail 導覽。
 - [ ] 左滑、刪除確認取消、Soft Delete、復原原位置、重名復原、失敗重試、最後一筆刪除後 Empty。
+- [ ] Android／iOS／Web 復原成功直接更新 Index、回原排序位置，無額外成功通知。
+- [ ] Android 多筆連續通知依原生機制排隊，含一般背景通知，動作對應原配方與週期。重複動作、過期週期及登出後的動作無法再次寫入。
 ### Add
 - [ ] 初始值、名稱／數量／單位／材料驗證、材料操作、重名確認取消、成功返回 Index 無額外通知、Dirty guard。
 ### Detail

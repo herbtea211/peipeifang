@@ -141,7 +141,7 @@
 
 - [ ] **Android／iOS**　實機確認首次進配方、切換 Tab、系統返回或 iOS 返回手勢、Safe Area、長清單捲動及長名稱。
 - [ ] **Android／iOS**　使用隔離的測試快照確認 App 重啟後保留、使用者隔離及登出再登入，並測試首次錯誤、隱藏 Tab、重試恢復和背景重讀保留畫面。
-- [ ] **Android Expo Go**　注入兩次連續背景讀取失敗，驗證已安裝 Expo UI 的原生 Snackbar Long、TalkBack 宣告及顯示位置。R06 另驗證含動作及取代行為。
+- [ ] **Android Expo Go**　注入兩次連續背景讀取失敗，驗證已安裝 Expo UI 的原生 Snackbar Long、TalkBack 宣告及顯示位置。R06 另驗證含動作及原生佇列行為。
 - [ ] **iOS、行動 Web 與讀屏**　驗證原生 Alert、重試文字按鈕、列表與導覽可及性及焦點。
 
 ## Recipe R03
@@ -162,3 +162,12 @@
 - [ ] Android／iOS 實機驗證 Edit 的原生鍵盤、返回手勢、Dirty Guard、材料 Sheet、拖曳及讀屏。保留長材料清單於整體試用複驗。
 - [ ] 原生驗證儲存鎖定、noAdd 草稿恢復、App 重啟後資料、重名及另存 Alert。驗證另存後返回 Index 且無舊的編輯或刪除路由。
 - [ ] 原生及行動 Web 驗證直接進入 Edit、缺少原始快照、P05 無效 ID 返回堆疊與通知、帳號切換及持久化競態。跨分頁與正式 API 的界線沿用 R01。
+
+
+## R06｜配方刪除與復原
+
+- [ ] Android／iOS 真機：Index 左滑、垂直捲動、點擊、返回，以及 TalkBack／VoiceOver 的刪除操作。
+- [ ] Android Expo Go：Snackbar Long、動作及原生排隊。交錯多筆刪除、復原／重試與背景訊息，核對順序、動作、顯示位置及 TalkBack，確認登出或切換帳號後舊通知不再執行。
+- [ ] Android／iOS 真機：確認／取消 Alert、刪除及復原成功（P07 無額外復原成功通知，配方回原排序）、首次失敗後重試、再次失敗僅通知；iOS 另驗證取消角色及 VoiceOver。
+- [ ] Android／iOS 真機：背景切換、App 重啟後的刪除與復原持久化、帳號隔離，以及長清單手勢。Android Metro Export 只驗證打包。
+- [ ] Safari／Firefox／行動瀏覽器：原生 dialog 操作、左滑及鍵盤入口，另以實際螢幕閱讀器驗證操作。

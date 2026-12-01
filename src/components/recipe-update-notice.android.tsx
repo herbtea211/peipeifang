@@ -1,16 +1,18 @@
 import { Host, SnackbarHost, type SnackbarHostRef } from '@expo/ui/jetpack-compose';
-import { useEffect, useRef } from 'react';
+import { useImperativeHandle, useRef, type Ref } from 'react';
 import { StyleSheet } from 'react-native';
 
-export function RecipeUpdateNotice({ message = '資料更新失敗', onDismiss }: { message?: string; onDismiss: () => void }) {
+import type { NotifyRecipe } from '@/hooks/recipe-notice-context';
+
+export function RecipeUpdateNotice({ ref }: { ref: Ref<NotifyRecipe> }) {
   const host = useRef<SnackbarHostRef>(null);
 
-  useEffect(() => {
-    let active = true;
-    void host.current?.showSnackbar({ message, duration: 'long' })
-      .then(() => { if (active) onDismiss(); }, () => { if (active) onDismiss(); });
-    return () => { active = false; };
-  }, [message, onDismiss]);
+  useImperativeHandle(ref, () => (message, action) => {
+    void host.current?.showSnackbar({ message, actionLabel: action?.label, duration: 'long' }).then(
+      (result) => { if (result === 'actionPerformed') action?.onPress(); },
+      () => { /* The native host may be disposed while showing a notice. */ },
+    );
+  }, []);
 
   return (
     <Host colorScheme="light" matchContents={{ vertical: true }} style={styles.host}>

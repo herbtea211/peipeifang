@@ -4,6 +4,7 @@ export type RecipeIndexEntry = {
   name: string;
   createdAt: string;
   deletedAt: string | null;
+  deletionRevision?: number;
 };
 
 export type IngredientDraft = {
@@ -27,9 +28,17 @@ export type Recipe = RecipeIndexEntry & {
   })[];
 };
 
+export type RecipeDeletionOperation = {
+  id: string;
+  key: string;
+  revision: number;
+  kind: 'delete' | 'restore';
+};
+
 export type RecipeSnapshot = {
   recipes: (Recipe | RecipeIndexEntry)[];
   completedCreates?: Record<string, { fingerprint: string; recipeId: string }>;
+  completedDeletions?: Record<string, Omit<RecipeDeletionOperation, 'key'>>;
   completedUpdates?: Record<string, { fingerprint: string; recipeId: string }>;
 };
 
