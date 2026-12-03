@@ -140,8 +140,8 @@
 ## Recipe R02
 
 - [ ] **Android／iOS**　實機確認首次進配方、切換 Tab、系統返回或 iOS 返回手勢、Safe Area、長清單捲動及長名稱。
-- [ ] **Android／iOS**　使用隔離的測試快照確認 App 重啟後保留、使用者隔離及登出再登入，並測試首次錯誤、隱藏 Tab、重試恢復和背景重讀保留畫面。
-- [ ] **Android Expo Go**　注入兩次連續背景讀取失敗，驗證已安裝 Expo UI 的原生 Snackbar Long、TalkBack 宣告及顯示位置。R06 另驗證含動作及原生佇列行為。
+- [ ] **Android／iOS**　使用隔離的測試快照確認 App 重啟後保留、使用者隔離及登出再登入，並測試首次或 Focus 重讀失敗、noAdd 隱藏 Tab 及重試恢復（P09）。
+- [ ] **Android Expo Go**　驗證仍適用的配方通知使用原生 Snackbar Long，並確認 TalkBack 宣告及顯示位置。讀取重試耗盡時依 P09 顯示 noAdd。R06 另驗證通知動作及原生佇列。
 - [ ] **iOS、行動 Web 與讀屏**　驗證原生 Alert、重試文字按鈕、列表與導覽可及性及焦點。
 
 ## Recipe R03
@@ -149,25 +149,54 @@
 - [ ] Android／iOS 實機確認 Decimal Keyboard、材料 Sheet Safe Area、鍵盤避讓與單位選擇。
 - [ ] Android 系統返回、iOS 返回手勢與原生 Alert 驗證 Add／Sheet 的取消、捨棄及儲存期間鎖定。
 - [ ] Android／iOS 實機驗證長按拖曳浮起、插入線、左滑、列表捲動和 VoiceOver／TalkBack 的移動與刪除動作。行動 Web 另驗證觸控手勢與輔助操作。
-- [ ] Android／iOS 實機驗證保存成功後重啟仍可讀取、儲存逾時、重試及儲存中斷。跨 Web 分頁同時寫入與裝置儲存耐久性仍有 R01 已知限制。
+- [ ] Android／iOS 實機驗證保存成功後重啟仍可讀取、儲存逾時與中斷依 P12／P17／P18 驗收：未知結果維持鎖定並依原識別確認，重啟正常載入。跨 Web 分頁同時寫入與裝置儲存耐久性仍有 R01 已知限制。
 
 ## Recipe R04
 
-- [ ] Android／iOS 實機驗證 Detail Decimal Keyboard、Safe Area、原生返回與手勢、切換 Tab、開啟對話框／Sheet、切到系統背景，確認只有真正離開 Detail 才保存有效新數量。
-- [ ] Android／iOS 以實機驗證立即切回 Detail、重新啟動後恢復 latestQuantity，以及故障注入時的非阻塞重試、Android Snackbar Long、iOS Alert 與讀屏。
+- [ ] Android／iOS 實機驗證 Detail Decimal Keyboard、Safe Area、原生返回與手勢、切換 Tab、開啟對話框／Sheet、切到系統背景，確認可控的離開意圖依 P10 在導覽前保存有效新數量，系統背景切換不保證完成寫入。
+- [ ] Android／iOS 實機驗證切回 Detail 及重新啟動後讀取已持久化的 latestQuantity。故障注入驗證 P10／P11：離開前以 Spinner 鎖定，確認失敗時自動重試一次，仍失敗時保留輸入及原離開意圖並提供「重試」與「放棄儲存」。驗證單次續行和錯誤入口的讀屏行為；結果未知依 P12 保持鎖定。
 - [ ] 原生驗證配方已刪除的返回流程及帳號切換時舊通知不顯示。跨 Web 分頁及正式 API 同步維持 R01 界線。
+
+**舊 R04 實測基準（Chromium）**：曾驗證失焦後非阻塞寫入、背景重試及失敗通知。此結果保留作回歸對照，現行驗收依 P10／P11／P12。
 
 ## Recipe R05
 
 - [ ] Android／iOS 實機驗證 Edit 的原生鍵盤、返回手勢、Dirty Guard、材料 Sheet、拖曳及讀屏。保留長材料清單於整體試用複驗。
-- [ ] 原生驗證儲存鎖定、noAdd 草稿恢復、App 重啟後資料、重名及另存 Alert。驗證另存後返回 Index 且無舊的編輯或刪除路由。
+- [ ] 原生驗證儲存鎖定、確認失敗後的 noAdd 草稿恢復、App 重啟後資料、重名及另存 Alert。驗證另存後返回 Index 且無舊的編輯或刪除路由。
 - [ ] 原生及行動 Web 驗證直接進入 Edit、缺少原始快照、P05 無效 ID 返回堆疊與通知、帳號切換及持久化競態。跨分頁與正式 API 的界線沿用 R01。
 
 
 ## R06｜配方刪除與復原
 
 - [ ] Android／iOS 真機：Index 左滑、垂直捲動、點擊、返回，以及 TalkBack／VoiceOver 的刪除操作。
-- [ ] Android Expo Go：Snackbar Long、動作及原生排隊。交錯多筆刪除、復原／重試與背景訊息，核對順序、動作、顯示位置及 TalkBack，確認登出或切換帳號後舊通知不再執行。
+- [ ] Android Expo Go：Snackbar Long、動作及原生排隊。交錯多筆刪除、復原／重試與其他仍適用的配方通知，核對順序、動作、顯示位置及 TalkBack，確認登出或切換帳號後舊通知不再執行。
 - [ ] Android／iOS 真機：確認／取消 Alert、刪除及復原成功（P07 無額外復原成功通知，配方回原排序）、首次失敗後重試、再次失敗僅通知；iOS 另驗證取消角色及 VoiceOver。
 - [ ] Android／iOS 真機：背景切換、App 重啟後的刪除與復原持久化、帳號隔離，以及長清單手勢。Android Metro Export 只驗證打包。
 - [ ] Safari／Firefox／行動瀏覽器：原生 dialog 操作、左滑及鍵盤入口，另以實際螢幕閱讀器驗證操作。
+
+
+## R07｜錯誤與資料一致性
+
+R02～R06 既有清單保留先前實作的回歸記錄。涉及舊背景讀取、Blur 儲存及逾時的判定，以本節的 P08～P23 目標驗收為準。
+
+- [ ] P08／P10 實作後複驗 ERR-014：確認 Detail 草稿在單位或版本變更時的呈現與寫入。覆蓋單位變更、A → B → A、刪除／復原、相同版本背景更新，以及離開時服務所收到的版本。
+- [ ] Android／iOS 實機複驗讀取與儲存失敗時的導覽、保留 Draft、原生返回及重新取得焦點。Snackbar 佇列、原生 Alert、手勢與無障礙沿用既有待驗收項目。
+
+**已實測基準**：Chromium 已重現 ERR-014 與既有 Dirty Guard 接受 Back 後的 Forward 限制。Node 已重現逾時後晚寫入及同鍵回放，並驗證底層佇列無法等待 UI 交接。這些結果用於後續驗收。
+
+**R07-1 已通過**：Chromium 頁面讀取、逾時、重試與操作鎖，F04 刪除／復原晚回應回歸，Node 受控寫入逆序，Expo Web Build 與 Android Metro Export。
+
+**尚未驗證及永久回歸**
+- [ ] Android／iOS 真機確認返回手勢、NavigationBar／Bottom Tab、Skeleton、Reduced Motion 與 TalkBack／VoiceOver。Android Metro Export 只驗證打包。
+- [ ] Safari／Firefox 與行動瀏覽器回歸頁面讀取鎖、同文件歷史及無障礙。
+- [ ] R07-1 永久回歸（P08／P09／P14、頁面讀取的 P16／P17）：Index、Detail、直達 Edit 驗證 Skeleton、Reduced Motion、讀屏、隱藏舊內容與導航鎖。每次讀取或重試 5 秒，驗證逾時、晚回應失效、每輪最多兩次及手動重試開新一輪。noAdd 隱藏導覽列，P04／P05 維持。
+
+- [ ] P23／F04 永久回歸：故障注入晚到的刪除／復原 ACK、較新 Focus、重疊寫入、確認讀取失敗與逾時、卸載及換帳號。核對常規寫入不多讀、noAdd Retry 不重送寫入、讀取完成才解鎖。
+- [ ] R08 F02：精準驗證同步鎖建立後到 Router Guard 註冊前的返回時序，以及 Android／iOS 原生返回和手勢。
+
+**後續階段尚未實作**
+- [ ] R07-2（P12、其餘資料操作與 Auth 的 P16～P19）：重用 R07-1 適用的設定，驗證每次呼叫或重試 5 秒、寫入晚回、同鍵確認／冪等、查詢逾時、換算與 Auth 的 Unknown 鎖定。重啟正常載入，不恢復未決資料操作。
+- [ ] P10／P11／P15／P20：離開前單次續行、失敗對話框被關閉後仍有處理入口、無效輸入不寫、來源鎖與目的頁就緒銜接。Android／iOS 原生返回及手勢、Web Back／Forward、取消與 URL 一致性。
+- [ ] P13／P21／P22：原生 Snackbar、FIFO、同 Session 執行前重驗、跨帳號清除、當前錯誤處理不排在自身後方。可操作 Snackbar 的平台在 Sheet 開啟時保留 Draft，關閉後執行，無額外入列通知。
+
+**平台無法保證**：背景切換、系統終止、Web 重整及關頁可能中止非同步流程；驗收應記錄觀察，重啟依 P18 正常載入。

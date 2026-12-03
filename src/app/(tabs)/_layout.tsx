@@ -39,7 +39,13 @@ function UserTabs() {
     setSheet(content === null ? null : { content, options });
   }, []);
   const guard = useRef<RecipeTabGuard | null>(null);
-  const registerGuard = useCallback((next: RecipeTabGuard | null) => { guard.current = next; }, []);
+  const readGuard = useRef<RecipeTabGuard | null>(null);
+  const registerGuard = useCallback((next: RecipeTabGuard | null, readLock?: 'read' | 'release-read') => {
+    if (readLock === 'read') readGuard.current = next;
+    else if (readLock === 'release-read') {
+      if (readGuard.current === next) readGuard.current = null;
+    } else guard.current = next;
+  }, []);
 
   return (
     <RecipeNoticeContext.Provider value={notify}>
@@ -48,7 +54,8 @@ function UserTabs() {
           <Tabs
             screenListeners={({ route, navigation }) => ({
               tabPress: (event) => {
-                if (route.name !== 'recipes' && guard.current?.(() => navigation.navigate(route.name))) {
+                if (readGuard.current?.(() => {}) ||
+                  (route.name !== 'recipes' && guard.current?.(() => navigation.navigate(route.name)))) {
                   event.preventDefault();
                 }
               },

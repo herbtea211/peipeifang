@@ -295,3 +295,36 @@ iOS、Android 實機尚未複驗。
 - **Status**：已修正，Web 已驗證
 - **Related Files**：`src/components/recipe-form.tsx`
 - **Related Commit**：`feat: implement recipe editing and save as`（R05）
+
+
+## ERR-014｜Detail 舊換算輸入可能寫入新版配方
+
+- **Error ID**：ERR-014
+- **Date**：2026-12-01
+- **Phase**：Page Integration｜Recipe R07
+- **Category**：Data Consistency
+- **Environment**：Expo Web、Chromium、Mock 儲存延遲注入
+- **Symptom**：Detail 背景讀取未完成時輸入舊單位數量。回應更新單位及版本後，原輸入留在欄位。離開 Detail 時可寫入新版本的 latestQuantity。
+- **Root Cause**：`editingRevision` 只保護輸入與基準，讀取回應仍無條件替換 `current.current.recipe`。離開時以替換後的單位及 `quantityRevision` 提交舊輸入，服務層因此判為有效。
+- **Solution**：已定案採 P08／P09：Focus 時先鎖定並隱藏舊資料，以最新確認資料更新畫面後再開放操作。P10 改為離開前確認寫入並保留單位及版本防護。原稽核提出的舊草稿處理已由上述流程及 P15 的無效輸入決策取代；R07-1 已實作並驗證讀取窗口防護；完整離開前儲存留待 R07-3 複驗。
+- **Prevention**：驗證換算草稿與製成單位及版本的配對，涵蓋背景讀取晚到、單位往返及刪除後復原。
+- **Verification**：Chromium 注入延遲讀取，重現從份／rev0 輸入 17，背景回應變成盒／rev1，離開後快照將 17 存到 rev1。相同單位字串但版本變成 rev2 時亦重現。R07-1 Chromium 注入 Focus 延遲回應，確認舊換算欄位在單位或版本更新時不可操作，最新資料確認後才初始化欄位。
+- **Status**：R07-1 讀取競態窗口修正已通過 Review；R07-3 完整離開前儲存回歸與原生裝置待驗證
+- **Related Files**：`src/app/(tabs)/recipes/[id]/index.tsx`、`src/services/mock-recipes.ts`
+- **Related Commit**：重現基準 `baede8a5d8cfb1e15d3263b0a53a0d4b14a2aaa1`
+
+
+## ERR-015｜Recipe Index 較舊寫入快照覆蓋新清單
+
+- **Error ID**：ERR-015（R07-1 F04）
+- **Date**：2026-12-03
+- **Phase**：Page Integration｜Recipe R07-1
+- **Category**：Data Consistency
+- **Environment**：Chromium，同源分頁及延遲 ACK 故障注入
+- **Symptom**：刪除 B 儲存後延遲 ACK，另一分頁新增 C。Index 重讀顯示 C，但舊 ACK 可讓 C 消失。持久化資料仍在。
+- **Root Cause**：Index 無條件套用寫入回傳快照，僅在讀取仍在途時重讀。
+- **Solution**：依 P23 比對讀取代次、頁面就緒與寫入回應序列。無法確認有效性的快照交由最新版讀取確認。確認讀取失敗只重試讀取。
+- **Prevention**：回歸須交錯讀取、寫入、失焦與 Session，包含逆序回應、逾時及失敗後重讀。
+- **Verification**：Chromium 注入刪除及復原晚 ACK，清單保留 C。確認讀取重試、noAdd、逾時晚回及常規寫入不多讀均通過。Node 注入逆序寫入回應，未套用舊快照。原生待驗證。
+- **Status**：F04 修正及 Code Review 通過，Chromium 原始重現與修正後回歸、Node 受控寫入逆序皆已驗證。原生待驗證，範圍限 Index 的快照一致性。
+- **Related Files**：`src/app/(tabs)/recipes/index.tsx`、`src/hooks/use-recipe-page-read.ts`

@@ -1,17 +1,19 @@
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useContext, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useContext, useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RecipeErrorScreen } from '@/components/recipe-error-screen';
 import { RecipeForm } from '@/components/recipe-form';
+import { RecipeSkeleton } from '@/components/recipe-skeleton';
 import { NavigationBar } from '@/components/ui/navigation-bar';
-import { LightColors } from '@/constants/theme';
+import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
 import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
 import { useAuth } from '@/hooks/use-auth';
+import { useRecipePageRead } from '@/hooks/use-recipe-page-read';
 import { getRecipe } from '@/services/mock-recipes';
-import type { Recipe } from '@/types/recipe';
+import type { Recipe, RecipeReadResult } from '@/types/recipe';
 
 export default function RecipeEdit() {
   const userId = useAuth().session?.user.id;
@@ -23,44 +25,31 @@ function EditRoute({ id, userId }: { id: string; userId: string }) {
   const { snapshot, setSnapshot } = useContext(RecipeEditSnapshot);
   const [handOff] = useState(() => snapshot?.id === id && snapshot.userId === userId ? snapshot : null);
   const [recipe, setRecipe] = useState<Recipe | null>(handOff);
-  const [attempt, setAttempt] = useState(0);
-  const [failedAttempt, setFailedAttempt] = useState<number>();
   const notify = useContext(RecipeNoticeContext);
-  const navigation = useNavigation();
-  const failed = failedAttempt === attempt;
+  const load = useCallback(() => getRecipe(userId, id), [id, userId]);
+  const accept = useCallback((result: RecipeReadResult) => {
+    if (result.status === 'found') setRecipe(result.recipe);
+  }, []);
+  const { status, read, canInteract } = useRecipePageRead(load, accept, { enabled: !handOff, once: true });
 
   useEffect(() => {
-    if (handOff) {
-      setSnapshot((current) => current === handOff ? null : current);
-      return;
-    }
-    let active = true;
-    void getRecipe(userId, id).then((result) => {
-      if (!active) return;
-      if (result.status === 'found') setRecipe(result.recipe);
-      else {
-        router.dismissTo('/recipes');
-        notify('無法開啟此配方');
-      }
-    }, () => { if (active) setFailedAttempt(attempt); });
-    return () => { active = false; };
-  }, [attempt, handOff, id, notify, setSnapshot, userId]);
+    if (handOff) setSnapshot((current) => current === handOff ? null : current);
+  }, [handOff, setSnapshot]);
 
   useEffect(() => {
-    if (!failed) return;
-    const tab = navigation.getParent();
-    tab?.setOptions({ tabBarStyle: { display: 'none' } });
-    return () => tab?.setOptions({ tabBarStyle: undefined });
-  }, [failed, navigation]);
+    if (status !== 'ready' || recipe || !canInteract()) return;
+    router.dismissTo('/recipes');
+    notify('無法開啟此配方');
+  }, [canInteract, notify, recipe, status]);
 
-  if (recipe) return <RecipeForm userId={userId} recipe={recipe} />;
-  if (failed) return <RecipeErrorScreen retrying={false} onRetry={() => setAttempt((value) => value + 1)} />;
+  if (status === 'ready' && recipe) return <RecipeForm userId={userId} recipe={recipe} />;
+  if (status === 'failed') return <RecipeErrorScreen retrying={false} onRetry={() => void read()} />;
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.page}>
       <NavigationBar title="編輯" leftIcon="x" leftIconAccessibilityLabel="返回配方"
-        onLeftIconPress={() => router.dismissTo({ pathname: '/recipes/[id]', params: { id } })} />
-      <View style={styles.center}>
-        <ActivityIndicator accessibilityLabel="讀取配方" color={LightColors.primary} />
+        rightIcon="check" rightIconAccessibilityLabel="儲存配方" leftIconDisabled rightIconDisabled />
+      <View style={styles.content}>
+        <RecipeSkeleton page="edit" />
       </View>
     </SafeAreaView>
   );
@@ -68,5 +57,5 @@ function EditRoute({ id, userId }: { id: string; userId: string }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: LightColors.background },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  content: { width: '100%', alignSelf: 'center', maxWidth: MaxContentWidth, paddingHorizontal: LayoutSpacing.lg },
 });

@@ -1,10 +1,10 @@
 # Recipe Module Specification｜配方模組規格
 
-- Version: 1.0 — R01 Review
+- Version: 1.1 — R07 產品決策（待實作）
 - Phase: Phase 4 — Page Integration
 - Branch: `phase-4/page-integration`
 - Status: Approved
-- Specification: Q1–Q58
+- Specification: Q1–Q58、P01～P23
 - Design Reference: `Recipe.zip`（原指令稱 `Recipe(1).zip`）及對話補充的材料拖曳示意圖
 
 ## 01｜Scope
@@ -14,6 +14,8 @@
 
 遵循 AGENTS.md、DEV_PLAN.md、ERROR_LOG.md；先做 Native Capability Assessment；重用既有元件、Design Tokens 與原生能力；不逐一將 Figma Frame 轉為 View，不提前建立不必要的 Hook、Context、Service、Repository，不任意新增套件。開發與真機測試並行。
 
+P08～P23 已定案，實作與驗收進度見 [DEV_PLAN](./DEV_PLAN.md)；本文件描述產品目標。
+
 ## 02｜Navigation
 - 在現有 Recipes Tab 下建立 Recipes Stack，保留 `/recipes`、Auth Guard 與既有 Tabs。第二個 Tab 維持「採購」。
 - Index → Add → 儲存成功返回 Index。
@@ -21,8 +23,8 @@
 - 另存新配方成功進入新 Detail，移除舊 Detail／Edit stack，返回時回 Index。
 - Add／Edit 重用 Tabs 上層的 Ingredient Bottom Sheet Modal，展開覆蓋 Bottom Tab。
 - 全頁錯誤不顯示 NavigationBar／Bottom Tab。
-- NavigationBar、Android Back、iOS gesture、Web browser back、離開頁面的 Tab 切換採一致判斷：無變更直接離開；有變更確認 Alert；儲存中禁止離開；Sheet 開啟優先處理 Sheet；Detail 失去 Focus 執行換算儲存判斷。
-- Web refresh、關閉分頁及 APP 強制關閉不保證攔截。
+- Add／Edit 的 Dirty Guard 與 Sheet 關閉流程沿用既有規格；Detail 依 P10 攔截可控的離開意圖。Web Back／Forward 依 P20 處理。
+- App 背景、系統終止、Web 重整與關頁無法保證攔截或完成非同步儲存（P10、P18）。
 
 ## 03｜Index
 - NavigationBar 標題「配方」，右側新增入口。
@@ -45,18 +47,18 @@
 
 ## 05｜Detail
 - NavigationBar 配方名稱、返回與編輯 Icon；製成數量 Input、單位文字、材料清單。
-- 每次 Focus 讀取原始配方、原始數量、單位、latestQuantity、原始材料與排序；Input 使用 latestQuantity。
+- 每次 Focus 依 P08 讀取原始配方、數量、單位、latestQuantity、材料與排序；確認後以最新數量初始化 Input。
 - 換算公式：原始材料數量 × 最新製成數量 ÷ 原始製成數量。有效輸入立即換算，不等待 API、不 debounce、不修改原始資料、不使用已四捨五入值再次計算。
 - 顯示四捨五入至最多 3 位小數、去尾零；正數若捨入為零顯示 `<0.001`。例：1.23456→1.235；0.0008→0.001；0.0001→`<0.001`。換算結果不受 Input 最大值限制。
 - 無效或空白 Input：所有材料數量顯示 `-`，不換算、不儲存，恢復有效即重新換算。
-- 僅失去 Navigation Focus 時檢查目前 Input；有效且不同於已儲存值才呼叫 API。返回 Index、進入 Edit、切換 Tab 可觸發；Input Blur、鍵盤、Re-render、Alert／Menu／Sheet、仍在 Detail 的同 Tab 點擊、APP 背景不觸發。強制關閉可遺失未儲存換算值。
-- 換算儲存不阻擋離開；第一次失敗背景自動重試一次，第二次通知「單位換算未儲存」，Android Snackbar Long、iOS／Web Alert，無額外操作；通知不依賴 Detail 掛載。
+- 僅 App 內可控的離開意圖考慮寫入（P10、P15）。Input Blur、Re-render、原地開啟 Alert／Menu／Sheet 或維持同一 Detail 不觸發寫入。
+- 有效變更須在離開前確認儲存結果；確認失敗依 P11，結果未知依 P12。
 - 重新讀取發現配方被刪除：返回 Index、通知「此配方已被刪除」、Index 重讀、停止新的換算寫入。
-- P04：首次進入不存在、已刪除或無權存取的 Recipe ID，自動返回 Index 並移除無效 Detail 路由。Index 取得 Navigation Focus 後重讀，統一通知「無法開啟此配方」。Android 用 Snackbar Long，iOS／Web 用既有單鍵 Alert。無重試或復原操作，不揭露其他使用者資料。服務仍區分 found、missing、forbidden 與 deleted。實際讀取失敗沿用 noAdd 或背景重試。
+- P04：首次進入不存在、已刪除或無權存取的 Recipe ID，自動返回 Index 並移除無效 Detail 路由。Index 取得 Navigation Focus 後重讀，統一通知「無法開啟此配方」。Android 用 Snackbar Long，iOS／Web 用既有單鍵 Alert。無重試或復原操作，不揭露其他使用者資料。服務仍區分 found、missing、forbidden 與 deleted。一般 I/O 失敗依 P09。
 
 ## 06｜Edit
 - 使用 Detail 原始資料建立獨立 Draft，不額外讀取 API，不使用換算後材料或 latestQuantity 作為原始數量。
-- P05：尚未取得有效原始配方時，直接進入不存在、已刪除或無權存取的 Edit URL，移除無效 Edit 路由並返回 Index。Index 取得焦點後重讀，統一通知「無法開啟此配方」。Android 用既有 Snackbar Long，iOS／Web 用既有單鍵 Alert。無重試、復原或另存入口，不揭露配方存在狀態或其他使用者資料。資料讀取失敗使用 noAdd，重試直接重讀。已取得有效 Draft 後仍依下列 Save As 規則。
+- P05：尚未取得有效原始配方時，直接進入不存在、已刪除或無權存取的 Edit URL，移除無效 Edit 路由並返回 Index。Index 取得焦點後重讀，統一通知「無法開啟此配方」。Android 用既有 Snackbar Long，iOS／Web 用既有單鍵 Alert。無重試、復原或另存入口，不揭露配方存在狀態或其他使用者資料。一般 I/O 失敗依 P09。已取得有效 Draft 後仍依下列 Save As 規則。
 - 儲存需 dirty 且全部有效；恢復原始即 Disabled。
 - 成功更新完整配方及材料，保留配方 ID、建立時間，返回 Detail 重讀，不額外成功通知。
 - 修改 originalQuantity 但單位不變：保留 latestQuantity（例如原始 4→5、最新 10 維持 10）。單位變更：latestQuantity 重設為編輯後 originalQuantity；舊換算請求不得覆蓋重設值。
@@ -109,24 +111,24 @@ Menu 完整名稱，選取欄位、清單及 Detail 使用 Display Label；重�
 - 持久化寫入成功後才回報儲存成功。配方與材料的原子性、相同操作重試的 Idempotency，以及持久化讀寫失敗依本節與錯誤流程驗證。
 - Mock API 模擬清單／內容讀取、建立／編輯、Soft Delete／復原、重名檢查、最新數量儲存、失敗／逾時／重試／Idempotency。介面及路徑依現有架構。
 - Index／Detail 每次 Focus 讀取；Add 不需讀既有配方；Edit 使用 Detail snapshot。
-- 首次讀取無資料：內容區中央原生 ActivityIndicator，保留既有 NavigationBar／Bottom Tab，可導航；已有資料背景讀取保留畫面，成功更新。
-- Add／Edit 儲存 Loading：NavigationBar 儲存 Icon 換原生 ActivityIndicator，保留表單，禁止欄位／材料操作、重複儲存、返回／取消、Tab、系統返回與手勢。必要重名／另存確認 Alert 必須可操作，避免死鎖；API 完成或逾時解除 Loading。尺寸顏色依現有規範確認，不用 Button Loading。
-- 儲存 Timeout 5000 ms，集中設定；超時解除限制進入 noAdd，保留 Draft，不自動重送；正式 API 實測再評估。
-- Idempotency Key：每次獨立操作唯一，相同內容重試沿用，已成功回原成功結果、不重複寫入；修改內容用新 Key。Mock 模擬、正式後端保證。逾時不代表後端停止；前次結果未知且修改 Draft 的處理待正式 API 確認。
+- 頁面讀取使用 Skeleton + Pulse，隱藏舊內容，保留並鎖定導覽列（P08／P09／P14）。操作等待使用 Spinner。
+- Add／Edit 儲存顯示 ActivityIndicator、保留表單並鎖定欄位、材料、重複儲存及離開。必要重名／另存確認與當前操作的結果確認仍可操作；目的頁就緒後才解除交接鎖。
+- P17 統一每次 API 呼叫或重試 5 秒，不含等待使用者確認。讀取逾時依 P09；寫入逾時依 P12；查詢逾時維持 Unknown。
+- 一次獨立寫入使用唯一操作鍵或可靠識別。逾時沿用原識別確認結果；安全同鍵重送須具備可靠冪等與結果判定能力。已確認終止後，新內容使用新鍵（P12）。
 - 防止舊請求／重試覆蓋新換算值、重新讀取造成畫面回退、舊換算覆蓋單位重設、離開後回應錯誤導向、重複點擊重複寫入。採最小必要實作，不提前建複雜同步框架。
 
 ## 11｜Error Handling
-- noAdd：新增／編輯／另存失敗，原設計插圖文字及重試入口，無 NavigationBar／Bottom Tab，保留完整 Draft；點重試回原 Add／Edit 恢復欄位、材料及排序，不自動送 API，使用者再點儲存。
+- noAdd：新增／編輯／另存確認失敗，原設計插圖文字及重試入口，無 NavigationBar／Bottom Tab，保留完整 Draft；點重試回原 Add／Edit 恢復欄位、材料及排序，不自動送 API，使用者再點儲存。
 - noStart：APP 無法正常啟動或進入主要畫面，原設計插圖文字，無 NavigationBar／Bottom Tab／重試按鈕，提示完全關閉 APP 再開啟；正式觸發條件延後。
-- Index／Detail 首次讀取失敗且無既有資料：重用 noAdd 的插圖、文案及重試按鈕，不顯示 NavigationBar／Bottom Tab。點重試直接重新呼叫對應的讀取 API。成功恢復原頁，再次失敗維持錯誤畫面。
-- 背景讀取失敗：保留畫面資料，自動重試一次，再失敗通知「資料更新失敗」，無額外重試，不強制離開。
+- Index、Detail、直達 Edit 讀取失敗按 P09／P16 進行；每輪自動重試一次，仍失敗進全頁 noAdd。
+- noAdd 的手動重讀進入新的 Skeleton 輪次。無效 ID、無權限及已刪除依 P04／P05 等既有規格處理。
 
 | Operation | Retry |
 |---|---|
 | 新增／編輯／另存 | 返回表單手動儲存 |
-| Index／Detail 首次讀取 | 從全頁錯誤直接手動重讀 |
+| Index／Detail／直達 Edit 讀取 | 每輪一次自動重試，兩次失敗後從 noAdd 手動啟動新輪 |
 | 刪除／復原 | 手動一次 |
-| 最新數量／背景讀取 | 背景自動一次 |
+| Detail 換算寫入 | 確認失敗才適用 P11／P16；未知結果依 P12 手動確認 |
 | noStart | 手動重啟 APP |
 
 ## 12｜Platform Behavior
@@ -136,10 +138,10 @@ Menu 完整名稱，選取欄位、清單及 Detail 使用 Display Label；重�
 | 刪除成功 | Snackbar 復原 | Alert 復原／確定 |
 | 復原成功（P07） | 無 | 無 |
 | 刪除／復原首次失敗 | Snackbar 重試 | Alert 取消／重試 |
-| 第二次失敗、資料更新失敗、單位換算未儲存、配方已被刪除、無法開啟此配方 | Snackbar 無額外操作 | Alert 僅必要關閉 |
+| 刪除／復原第二次失敗、配方已被刪除、無法開啟此配方 | Snackbar 無額外操作 | Alert 僅必要關閉 |
 | 新增／編輯／另存成功 | 無 | 無 |
 
-Android 優先原生 Snackbar Long，遵循無障礙設定，不自行計時。P06 接受 Android 原生佇列，刪除、復原及一般背景通知共用佇列。各通知可操作自己的刪除週期，沒有最新通知優先權。已使用的動作、過期週期或舊帳號的動作不得啟動新的有效寫入。實作前確認 Expo 版本及現有套件。iOS／Web 重用既有 Alert／showAlert，Web 原生按鈕由瀏覽器決定，透過訊息說明確認動作。名稱一般鍵盤、數量 Decimal Keyboard，確認鍵盤與表單／Sheet 操作，保留原生行為。
+Android 優先原生 Snackbar Long，遵循無障礙設定，不自行計時。P06 接受 Android 原生佇列，刪除、復原及其他適用通知共用顯示佇列，動作依 P13 處理。各通知可操作自己的刪除週期，沒有最新通知優先權。已使用的動作、過期週期或舊帳號的動作不得啟動新的有效寫入。實作前確認 Expo 版本及現有套件。iOS／Web 重用既有 Alert／showAlert，Web 原生按鈕由瀏覽器決定，透過訊息說明確認動作。名稱一般鍵盤、數量 Decimal Keyboard，確認鍵盤與表單／Sheet 操作，保留原生行為。
 
 ## 13｜Component Reuse
 盤點 NavigationBar、Button、Input、Menu、ListItem、Bottom Sheet、Alert、Icon、原生 ActivityIndicator、Android Snackbar。沿用 Colors、Typography、Spacing、BorderRadius、Shadows，延續 Light Mode Only。共用元件不足先確認 Props 與能力、最小修改、Auth 影響及 Regression Test。不為單頁建立重複 Token。
@@ -149,28 +151,255 @@ Android 優先原生 Snackbar Long，遵循無障礙設定，不自行計時。P
 - [ ] Empty／List、建立時間降冪、編輯不改排序、Add／Detail 導覽。
 - [ ] 左滑、刪除確認取消、Soft Delete、復原原位置、重名復原、失敗重試、最後一筆刪除後 Empty。
 - [ ] Android／iOS／Web 復原成功直接更新 Index、回原排序位置，無額外成功通知。
-- [ ] Android 多筆連續通知依原生機制排隊，含一般背景通知，動作對應原配方與週期。重複動作、過期週期及登出後的動作無法再次寫入。
+- [ ] Android 多筆連續通知依原生機制排隊，動作對應原配方與週期。重複動作、過期週期及登出後的動作無法再次寫入。
+- [ ] P23：讀取與寫入回應逆序時不套用舊清單；必要時鎖定並確認讀取。確認讀取失敗後只重讀。
 ### Add
 - [ ] 初始值、名稱／數量／單位／材料驗證、材料操作、重名確認取消、成功返回 Index 無額外通知、Dirty guard。
 ### Detail
 - [ ] 原始資料、latestQuantity 初始值、即時換算、無效顯示 `-`、小數與極小數、原始值不變。
-- [ ] Navigation Blur 才儲存，Input Blur 不儲存，無變更或無效不寫入，背景重試及通知，刪除後返回 Index。
+- [ ] P08 Focus 骨架鎖定、P10 單次續行、P15 無效輸入捨棄，目的頁資料及畫面就緒才解鎖。
 ### Edit
 - [ ] 原始 snapshot、非換算值、dirty 且 valid 才可儲存、還原 Disabled、成功返回 Detail。
 - [ ] 原始數量改變保留 latestQuantity、單位改變重設、重名排除自身、被刪除可另存、取消保留 Draft、另存新 Detail 與正確 Stack。
 ### Ingredient
 - [ ] 新增預設、編輯帶入、驗證、重名允許、附加底部、編輯保留順序、左滑刪除、最後一筆停用儲存、Sheet dirty guard、拖曳及排序持久化。
 ### API／Error
-- [ ] 首次 Loading、背景保留、首次錯誤、背景重試一次、儲存鎖定操作及離開、5 秒 Timeout。
-- [ ] 首次讀取失敗重用 noAdd 視覺，無 NavigationBar／Bottom Tab。點重試直接讀取，成功回原頁，失敗留在錯誤畫面。
-- [ ] 儲存失敗的 noAdd 恢復完整 Draft、不自動重送。相同操作不重複建立、舊請求不覆蓋新資料、配方與材料原子性。
+- [ ] Skeleton／Spinner 各自適用；P14 骨架保留並鎖定導覽列；P17 每次呼叫或重試 5 秒。
+- [ ] P09 每輪兩次讀取均失敗後進 noAdd，隱藏導覽列；手動重試重新進 Skeleton，確認資料後解鎖。
+- [ ] 確認表單寫入失敗時 noAdd 恢復完整 Draft；P12 Unknown 鎖定並同鍵確認；P13／P22 動作依 FIFO 與 Sheet 關閉條件執行。
 - [ ] App 重啟、Web 重新整理、登出再登入後保留資料，User ID 隔離。重名編號不截短，Edit 保留系統產生的超長名稱。
 ### Platform／Regression
 - [ ] Android Back、iOS gesture、Web back、Snackbar、Alert、Decimal Keyboard、Sheet 鍵盤、Tab，及系統淺色／深色偏好下 App 皆維持 Light Mode。
 - [ ] TypeScript、ESLint、Expo Web Build、Auth、Navigation、共用元件、ERROR_LOG 回歸。
 - [ ] 未執行真機測試記錄 PENDING_TESTS，不標記通過。
 
-## 15｜Deferred Items / Pending Decisions
+## 15｜R07 已定案產品行為 P08～P23
+
+P19 的 Auth 執行責任及全專案 Loading 原則見 [APP_ARCHITECTURE](./APP_ARCHITECTURE.md)。以下行為待實作驗收。
+
+### P08｜Detail Focus 資料讀取
+
+Detail 每次取得 Navigation Focus：
+
+1. 立即進入 Skeleton Loading。
+2. 隱藏舊資料。
+3. 鎖定操作。
+4. 讀取最新配方。
+5. 確認回傳資料有效。
+6. 完成畫面更新。
+7. 解除鎖定。
+
+保留既有請求代次、Session、單位及 quantityRevision 防護。
+
+必須消除 ERR-014 的舊資料操作窗口，而非僅在寫入階段捨棄失效資料。
+
+### P09｜頁面讀取失敗
+
+適用於 Index、Detail、直接進入 Edit，以及未來具有相同資料讀取需求的頁面。
+
+- 首次讀取失敗，自動重試一次。
+- 重試期間維持 Skeleton 與操作鎖定。
+- 再次失敗，進入既有 noAdd 全頁錯誤。
+- noAdd 隱藏 NavigationBar 與 Bottom Tab。
+- 手動重試重新進入 Skeleton Loading。
+- 確認資料有效並完成畫面更新後才解鎖。
+
+無效 ID、無權存取及已刪除配方，依既有 P04／P05 規格處理，不視為一般 I/O 失敗。
+
+### P10｜Detail 離開前儲存
+
+採用離開前自動儲存，不新增儲存按鈕。
+
+- 攔截 App 內可控制的離開意圖。
+- 未變更或等價數量直接導覽。
+- 有有效變更時，顯示 Spinner 並鎖定操作。
+- 保留原導覽意圖。
+- 等待明確寫入結果。
+- 成功後更新儲存基準。
+- 原導覽動作只執行一次。
+- 目的頁完成必要資料讀取及畫面更新後才解除鎖定。
+
+移除原本 Navigation Blur 後執行的非阻塞換算寫入。
+
+App 背景切換、系統終止、Web 重新整理及關閉分頁，不保證能攔截或完成非同步寫入。
+
+### P11｜Detail 換算儲存失敗
+
+僅適用於 Confirmed Failure。
+
+- 首次失敗自動重試一次。
+- 再次失敗，提供「重試」及「放棄儲存」。
+- 保留換算輸入及原導覽意圖。
+- 重試成功後執行原導覽。
+- 放棄儲存則捨棄本次未儲存輸入，執行原導覽。
+- 等待使用者決定期間，維持其他操作鎖定。
+
+放棄儲存不得觸發後續 Blur 寫入。
+
+Unknown 狀態不得使用放棄儲存流程。
+
+### P12｜API Timeout 結果確認
+
+區分：
+
+- Confirmed Success
+- Confirmed Failure
+- Pending／Unknown
+- Skipped／Invalidated
+
+寫入結果未知時：
+
+- 維持操作鎖定。
+- 使用原操作鍵或可靠的原操作識別確認結果。
+- 不得因 Timeout 建立新的操作鍵。
+- 不得直接重新發起可能造成重複寫入的操作。
+- 確認成功後執行原成功流程。
+- 確認失敗後執行對應錯誤處理流程。
+- 結果仍未知時，提供手動確認結果的入口。
+- 不允許直接放棄並離開。
+
+查無操作紀錄不等於寫入失敗。
+
+原操作仍在執行時不得任意重送。
+
+若需要同鍵重送，必須具備可靠的冪等及結果判定能力。
+
+歷史操作成功與該結果目前是否仍有效，須分開判定。
+
+### P13｜Snackbar 通知動作佇列
+
+資料操作進行期間，若使用者觸發 Snackbar 的資料操作動作：
+
+- 接收操作意圖並加入等待佇列。
+- 等待目前操作及必要後續處理完整結束。
+- 依 FIFO 順序執行等待中的操作。
+- 執行前重新確認 Session、資料狀態及操作版本。
+- 已失效的操作略過。
+- Session 切換後，舊 Session 等待意圖失效。
+- 所有有效等待操作完成後才解除鎖定。
+
+區分：
+
+- Native Snackbar Queue：通知顯示順序。
+- Data Operation Queue：完整使用者資料操作順序。
+- Storage Write Queue：底層持久化寫入順序。
+
+目前操作的重試、結果確認及放棄儲存等錯誤處理，不得排到自身操作後方，避免 Deadlock。
+
+保留 P06 原生通知機制及 P07 復原成功不額外通知規格。
+
+### P14｜Skeleton 導覽列
+
+- NavigationBar、Bottom Tab 保留顯示。
+- 禁止操作。
+- 維持頁面 Layout，避免 Layout Shift。
+- noAdd 全頁錯誤仍隱藏兩個導覽列。
+
+### P15｜無效換算輸入
+
+Detail 離開時，若換算輸入無效：
+
+- 直接捨棄無效輸入。
+- 不觸發 API 寫入。
+- 保留資料庫原有有效數量。
+- 不顯示額外確認提示。
+- 執行原導覽動作。
+
+### P16｜手動重試
+
+適用於已定義自動重試的操作流程。
+
+- 每輪最多執行兩次：首次操作及一次自動重試。
+- 兩次均失敗後等待使用者手動重試。
+- 每次手動重試開啟新一輪。
+- 不進行無限自動重試。
+
+寫入結果未知時，遵循 P12，只進行安全的原操作結果確認，不直接重新寫入。
+
+不得將此規格擴張為所有業務錯誤均須自動重試。
+
+### P17｜API Timeout 門檻
+
+全專案統一採用 5 秒 Timeout。
+
+- 每次 API 呼叫或重試重新計算時間。
+- 不包含等待使用者確認的時間。
+- API 提前回傳時立即進行後續處理。
+- 不刻意等待滿 5 秒。
+- 讀取逾時進入讀取重試流程。
+- 寫入逾時進入結果待確認流程。
+- 結果查詢逾時維持 Unknown。
+
+5 秒為逾時判定門檻，不是固定 Loading 時間，也不代表原 API 已停止執行。
+
+未來串接正式 Supabase API 後，再依實際效能數據評估調整。
+
+### P18｜跨重啟恢復
+
+不恢復未決操作。
+
+- 不額外建立未決操作的持久化紀錄。
+- App 重新啟動後依正常啟動流程讀取最新資料。
+- 不追蹤上一次未確認的操作結果。
+- 保留既有服務層冪等紀錄。
+- App 執行期間仍嚴格遵守 P12。
+
+已接受風險：
+
+App 強制關閉後，使用者可能不知道原操作是否成功，再次新增時可能產生重複資料。
+
+不得為避免此風險而擅自新增跨重啟操作恢復架構。
+
+### P19｜Auth Timeout
+
+Auth 遵循 P12、P17、P18。
+
+- API Timeout 統一為 5 秒。
+- 寫入結果未知時維持操作鎖定。
+- 確認原操作結果後才執行後續流程。
+- 確認 Session 有效後才進入 Main Tabs。
+- 結果未知時不得重新發起登入操作。
+
+正式 Supabase Auth 的結果確認能力，留待正式後端串接階段驗證。
+
+### P20｜Web Back／Forward
+
+接受 Expo Router 原生路由限制。
+
+- 優先確保資料一致性與正確導覽目的地。
+- 不強求完整保留瀏覽器 Back／Forward 歷史紀錄。
+- 不自行建立瀏覽器歷史管理機制。
+- 取消離開時，畫面、輸入資料及 URL 必須保持一致。
+
+保留已知平台限制及實際驗收項目。
+
+### P21｜通知入列回饋
+
+- 不額外顯示「等待處理中」通知。
+- 接收操作意圖並加入等待佇列。
+- 維持目前操作的 Loading 狀態。
+- 依 FIFO 執行等待操作。
+- 所有有效等待操作完成後才解除鎖定。
+
+Android 原生 Snackbar 點擊回饋列入實機驗收。
+
+### P22｜Bottom Sheet 與通知動作
+
+若 Bottom Sheet 開啟期間，原生平台允許觸發 Snackbar 資料操作：
+
+- 接收操作意圖並加入等待佇列。
+- 不強制關閉 Bottom Sheet。
+- 允許使用者完成目前的 Draft 編輯。
+- Sheet 關閉後，自動執行等待中的資料操作。
+- 資料操作期間維持操作鎖定。
+
+若原生平台已阻止通知動作，不增加額外處理機制。
+
+### P23｜防止舊快照覆蓋較新資料
+
+較早產生的快照不得覆蓋較新且已確認有效的資料。當 API 回應順序與更新順序不一致時，先確認資料有效性，必要時重讀，完成 UI 更新後才解除相關操作鎖。適用全系統資料操作、Mock Service 與正式 Supabase API。R07-1 實作範圍限 Recipe Index 的刪除／復原回應。
+
+## 16｜Deferred Items / Pending Decisions
 正式 API：Supabase Schema、PostgreSQL Transaction、RLS、正式 Idempotency、跨裝置並行重名及寫入順序、未知儲存結果確認、永久清理政策、Timeout 實測、啟動失敗觸發。
 
 後續產品：組織權限、跨模組引用、材料主檔、採購彙整、盤點。

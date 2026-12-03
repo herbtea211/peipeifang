@@ -101,10 +101,25 @@
 | R04 | Detail 與即時換算 | Completed |
 | R05 | Edit 與另存 | Completed |
 | R06 | 刪除、復原與平台通知 | Completed |
-| R07 | 全頁錯誤與資料一致性整合 | Ready |
+| R07 | 全頁錯誤與資料一致性整合 | R07-1 Completed；R07-2 Ready（尚未開始）；R07-3／R07-4 待開發；R07 尚未完成 |
 | R08 | 整合與跨平台回歸 | 待開發 |
 
 R02～R06 各自驗證基礎錯誤處理與資料正確性。R07 集中驗證跨流程例外。每個任務單獨 Review，依指示提交，與 Codespaces／Expo Go 真機驗收並行。沿用既有 Light Mode Only。R02 已在現有 Recipes Tab 下建立 Recipes Stack，保留 `/recipes`、Auth Guard 與「採購」Tab。
+
+##### R07 內部實作與 Review 順序
+
+| 階段 | 決策 | 依賴及驗收 |
+| --- | --- | --- |
+| R07-1 Loading Pattern 與頁面讀取（Completed） | P08、P09、P14、P23；P16／P17 的頁面讀取部分 | 沿用既有讀取代次。每次讀取或重試採 5 秒門檻，每輪最多兩次，手動重試開新一輪。驗收讀取逾時、晚回應失效、手動重試、Skeleton 與操作鎖、ERR-014、noAdd、P04／P05 與 F04 快照競態。 |
+| R07-2 API 結果確認（Ready，尚未開始） | P12、P16～P19 中其餘的資料操作及 Auth 規格 | 重用 R07-1 適用的 Timeout 設定及機制，保留持久化順序與冪等。驗收原識別查詢、晚回應、Auth 隔離及正常重啟。 |
+| R07-3 導覽攔截與離開前儲存 | P10、P11、P15、P20 | 依賴 R07-1 就緒條件及 R07-2 結果分類；驗收單次續行、失敗選擇、無效輸入及 URL 一致。 |
+| R07-4 操作佇列與跨頁鎖定 | P13、P21、P22 | 依賴前述操作完成與交接訊號；驗收 FIFO、Session 隔離、錯誤操作避免死鎖、Sheet 互動與 Android Snackbar。 |
+
+R07-1 包含頁面讀取及 Index P23／F04 的確認讀取。寫入結果確認與 Auth Timeout 留在 R07-2，Detail 離開前儲存留在 R07-3，完整資料操作佇列留在 R07-4。R07-2 沿用已有設定，避免重複設定 Timeout 或建立不必要的共用架構。
+
+R07-1 已通過最終 Code Review，包含 F04／P23 修正及既有環境回歸。Chromium、Node 逆序注入、Expo Web Build 與 Android Metro Export 均通過。F01 已排除，F02 留待 R08，F03 由 R07-4 處理，F04 修正與 Review 通過，F05 為非阻斷性建議，F06 留待 R07-3 驗證。
+
+各階段獨立 Review，通過後才進入下一階段。四階段及共用驗收完成後才結案 R07。R08 維持待開發。
 
 ##### Recipe Module Review 與 UI/UX Refinement
 

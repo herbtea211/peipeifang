@@ -9,6 +9,7 @@ import { RecipeIngredientList } from '@/components/recipe-ingredient-list';
 import { RecipeIngredientSheet } from '@/components/recipe-ingredient-sheet';
 import { Button } from '@/components/ui/button';
 import { NavigationBar } from '@/components/ui/navigation-bar';
+import { API_TIMEOUT_MS } from '@/constants/api';
 import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
 import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
@@ -19,7 +20,6 @@ import { showAlert } from '@/utils/alert';
 import { validRecipeDraft } from '@/utils/recipe-validation';
 
 const emptyDraft: RecipeDraft = { name: '', quantity: '1', unit: '份', ingredients: [] };
-const SAVE_TIMEOUT_MS = 5000;
 
 function newId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -191,7 +191,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
       operation.current = { key: newId(), fingerprint };
     }
     const attempt = operation.current;
-    let remaining = SAVE_TIMEOUT_MS;
+    let remaining = API_TIMEOUT_MS;
     async function run<T>(request: () => Promise<T>) {
       const start = Date.now();
       try {
