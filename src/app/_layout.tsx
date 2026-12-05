@@ -9,13 +9,13 @@ import { AuthProvider, useAuth } from '@/hooks/use-auth';
 void SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
-  const { initializing, session } = useAuth();
+  const { initializing, session, startupFailed, retryStartup } = useAuth();
 
   useEffect(() => {
     void SplashScreen.hideAsync();
   }, []);
 
-  if (initializing) return <AuthStart />;
+  if (initializing) return <AuthStart failed={startupFailed} onRetry={retryStartup} />;
 
   return (
     <Stack screenOptions={{ headerShown: false }}>

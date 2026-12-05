@@ -124,7 +124,7 @@ Expo Router 的括號群組不會出現在網址中。
 
 ## R07 錯誤處理矩陣
 
-以下為 R07 稽核時的實作基準，保留作為回歸對照。產品目標以 P08～P23 為準，實作進度見 DEV_PLAN。通知沿用平台原生 UI。Android 的配方通知共用 P06 原生 Snackbar 佇列，iOS／Web 沿用 Alert。
+以下為 R07 稽核時的實作基準，保留作為回歸對照。配方產品目標以 P08～P28、P30 為準，Auth 的 P29 見 [Auth 規格](./AUTH_SPEC.md#p29session-儲存恢復)，實作進度見 DEV_PLAN。通知沿用平台原生 UI。Android 的配方通知共用 P06 原生 Snackbar 佇列，iOS／Web 沿用 Alert。
 
 | 頁面與條件 | 提示與導覽列 | 畫面／Draft | 重試與位置 | 寫入行為 |
 | --- | --- | --- | --- | --- |
@@ -141,7 +141,7 @@ Expo Router 的括號群組不會出現在網址中。
 
 ## R07 資料操作一致性重新稽核
 
-以下保留 R07 原始程式碼稽核。表內的「待定案」描述稽核當時的狀態，最新結論見下方的目標架構與 [P08～P23](./RECIPE_SPEC.md)。
+以下保留 R07 原始程式碼稽核。表內的「待定案」描述稽核當時的狀態，最新結論見下方的目標架構與 [配方產品規格 P08～P28、P30](./RECIPE_SPEC.md)。
 
 | 流程 | 觸發、等待與鎖定 | 結果、畫面與導覽 | 稽核 |
 | --- | --- | --- | --- |
@@ -184,6 +184,27 @@ Expo Router 的括號群組不會出現在網址中。
 - Native Snackbar Queue 管通知顯示；Data Operation Queue 等待當前操作及其 UI／導航處理後依 FIFO 執行；Storage Write Queue 沿用每使用者的持久化序列。三層各自負責不同完成點。當前操作的錯誤確認、重試與放棄直接處理。
 - P13／P21 接收通知意圖，執行前重驗 Session、資料與版本，不新增排隊提示。P22 僅在平台允許按下 Snackbar 時接收，Sheet 繼續編輯 Draft，關閉後再執行；全部有效等待操作完成才解除資料鎖。
 - Android／iOS 手勢及 Snackbar 仍待實機。App 背景、系統終止及 Web 跨文件離開無法保證等待非同步工作。沿用原生與既有機制，避免新增全域操作管理器、導航攔截器、自訂 Snackbar、瀏覽器歷史管理及跨重啟未決恢復。
+
+### R07-2 共用責任與實作進度
+
+- Product Principle：P12、P16～P19、P23～P25 定義等待、證據、操作鎖與提示。採用原 Promise 加寫入佇列外的唯讀同鍵紀錄，兩者競爭時僅允許一次有效續行。
+- Shared Logic：優先共用單次限時等待、讀取輪次與代次失效、結果查詢防重入及單次續行。Auth Startup 與 Recipe 頁面讀取可共用底層，Recipe Hook 保留 Focus／Blur、Stack／Tab Guard、畫面提交後解鎖及 F04 確認讀取。
+- Feature Logic：Auth、Recipe 保留操作識別、資料與版本驗證、Session 所有權、成功／失敗續行及各自的鎖。完整導覽交接及跨頁通知鎖分別留給 R07-3／R07-4。
+- 已核准共用 `waitForApi`、`useReadRound` 及沿用各功能操作鎖。Auth 不依賴 Recipe Hook。結果觀察層依實際呼叫端需求決定是否抽離，提示函式依 P25 平台規格整合。
+- Step 1 已通過 Review。Step 2 的 `useReadRound` 管理讀取輪次、每次 5 秒等待、一次自動重試、同步代次、失效及卸載防護；Recipe wrapper 持有 Focus／Blur、once、Stack／Tab Guard、noAdd 與畫面提交後解鎖，既有 Session 所有權及 P23 呼叫端維持原設計。Auth Startup 重用此讀取輪次；Auth Gate 與頁面 Guard 各自處理導覽。
+- `useReadRound.status` 描述畫面狀態：`idle` 尚未開始，`loading` 等待本輪或下一次讀取，`ready` 已接收本輪資料，`failed` 本輪未完成。同步 `getGeneration()` 與畫面狀態的 `roundId` 不一致時，畫面只保留舊顯示狀態，不能視為現行結果或作為解除操作鎖的依據。
+- `invalidate(false)`（預設）同步作廢舊輪次並保留顯示狀態，適用於卸載清理或失焦時需保留既有畫面的呼叫端。`invalidate(true)` 同時進入 loading，等待下一輪。未來 Auth Startup 若作廢輪次，必須繼續阻擋登入；只在當前代次的有效 Session 判定與畫面提交後開放導覽，不能僅依據保留的 ready。當同步 `onStart` 拋出例外，本輪進入 failed，不發出讀取；提交後可手動開啟新輪。
+- Auth Startup 已接入 useReadRound，讀取結果確認後才掛載 Protected Routes。P24-A 使用原 AuthStart 插圖、Spinner 及既有錯誤／重試 UI。取得儲存值後能判定缺少有效 Session 才開放 Login；資料來源失敗仍維持 Gate。Login／Verification 在有效且同 Attempt ID 的 Session 證據確認後發布登入狀態。P25-E 的 Web 備援固定於 NavigationBar 下方，Native 使用原生 Alert。Web Delete／Restore 使用 P25-D-1 固定備援區。Step 7 依 P30 由共用函式每輪呈現一次原生結果提示，頁面同時開放既有備援入口。兩入口共用該輪確認；清理時使過期回呼失效。各流程仍擁有原操作、提示清理、證據查詢、操作鎖與終態交接；Web 備援入口維持 P25-C～E。
+
+- Step 4 Recipe Form 的本地寫入流程保留原 Promise，使用原操作識別唯讀查詢。每次確認各等 5 秒。AsyncStorage 讀取不支援取消，逾時作廢該次等待，舊回應不能採用；下一次手動確認可對原識別重新發出唯讀查詢。同一時間只有一次有效確認，底層已逾時讀取可能仍在執行。已知拒絕先核對收據，Unknown 保持原 Draft 與操作鎖。原生使用單鍵 Alert，Web Confirm 取消依 P25-C-1 使用 NavigationBar 右側的既有 Button。各入口由當次流程持有，卸載後回呼失效。
+- 寫入成功後先確認目的資料，再交給目的頁既有 Focus 讀取。來源頁保持鎖定至交接，讀取失敗使用 noAdd 只重讀。Web Save As 維持 Index 歷史交接，過渡期間由既有讀取守衛與 Index 的交接守衛封鎖操作。
+
+- 若原 Promise 的可靠終局與同鍵收據矛盾，Mock 無獨立的提交證據可裁決。維持 Unknown 與既有鎖，不採用任一結果。P26 接受此恢復限制，重啟依 P18，待正式 Supabase 評估權威結果紀錄。
+- Step 4 來源頁確認目的資料後，僅為既有 dispatch 解除 Stack 移除攔截；來源操作鎖留到卸載。目的頁 Focus 開始時同步取得讀取鎖，提交資料畫面後釋放。跨 route 的攔截註冊精準時序仍留待驗證。
+
+
+- Step 5 Index 接入刪除／復原結果觀察及 P25 提示。成功先透過同一輪新快照讀取清單與 lifecycle，使用既有讀取代次作廢舊請求。確認讀取失敗只重讀，畫面提交後才解除操作鎖。依 P28，只有目前仍是原刪除週期時顯示成功通知及 Undo，週期已變更則安靜更新。確認失敗也先重讀並等待畫面提交，通知重試前再重驗原週期與操作鍵。R07-4 佇列及跨頁通知依同一原則。
+- R07-3 依 P27 整合 Quantity Evidence、離開前儲存及導覽交接；Step 5 保留失焦寫入。
 
 ### 後續評估檔案
 

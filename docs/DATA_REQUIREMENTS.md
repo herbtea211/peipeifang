@@ -34,7 +34,7 @@
 | Recipe Index Entry | deletedAt | string 或 null | 必填 | null 表示有效，刪除項不顯示 |
 | Recipe | originalQuantity／latestQuantity／unit | number／number／string | 建立時必填 | 初始兩份量相同，完整讀取驗證兩個數量與固定單位。Detail 失去 Navigation Focus 時單獨更新有效且有變更的 latestQuantity |
 | Ingredient | id／recipeId／name／quantity／unit／sortOrder | string／string／string／number／string／number | 建立時必填 | ID 不依名稱，sortOrder 依 Draft 順序從 0 記錄 |
-| Recipe Snapshot | completedCreates | 操作鍵對 fingerprint 與 recipeId 的對照 | 舊快照可省略 | 與配方單一鍵寫入，以同操作鍵及內容回放已完成結果 |
+| Recipe Snapshot | completedCreates | 操作鍵對 fingerprint、recipeId 及選填 sourceId 的對照 | 舊快照可省略 | 與配方單一鍵寫入。新紀錄以 null 表示 Create、有來源 ID 表示 Save As；舊紀錄可依原規則回放 |
 | Recipe Snapshot | completedUpdates | 操作鍵對 fingerprint 與 recipeId 的對照 | 舊快照可省略 | 與更新後的配方一起寫入。已完成操作回放成功且不重寫資料 |
 | Recipe Index Entry | deletionRevision | number | 舊快照預設 0 | 每次成功刪除或復原遞增，限制動作作用於原週期 |
 | Recipe Snapshot | completedDeletions | 操作鍵對配方 ID、動作及起始代次的對照 | 舊快照可省略 | 和配方狀態一併保存，已完成動作不再次寫入 |
@@ -94,9 +94,20 @@ Delete 和 Restore 在每位使用者的序列佇列內重讀快照並核對擁�
 
 - 資料及 Auth 操作從觸發與同步鎖定開始，等待回應並驗證結果，完成資料、畫面及目的頁交接，確認一致後解鎖；狀態與 Loading 呈現分開。
 - Mock 已有同一快照的 completedCreates、completedUpdates、completedDeletions 和依 User ID 的寫入序列。換算已有單位與 quantityRevision 驗證，Delete／Restore 有 deletionRevision。換算及 Mock Session 的可靠操作識別與結果確認仍待補齊。
-- P12／P17：每次呼叫或重試 5 秒。歷史成功與當前有效性分開判定；寫入達到門檻或查無紀錄仍可能 Unknown。以原操作鍵或可靠識別確認，查詢逾時維持 Unknown。可靠冪等及可判定結果是同鍵重送前提；確認失敗才進入適用的失敗流程，失效操作不得套用舊結果。
+- P12／P17：每次呼叫或重試 5 秒。歷史成功與當前有效性分開判定；寫入達到門檻或查無紀錄仍可能 Unknown。以原操作鍵或可靠識別確認，查詢逾時維持 Unknown。Unknown 期間保留原鍵及原參數，只確認結果；確認失敗才進入適用的失敗流程，失效操作不得套用舊結果。
 - P18／P19：App 執行期間資料與 Auth 皆維持結果未知時的鎖。Session 鍵與配方快照分離；清除舊 Session 的 UI 意圖，保留原帳號已送出的寫入及既有冪等紀錄。重啟正常讀取最新資料，接受原寫入結果未知時重做可能造成重複資料的風險。
 - 正式 Supabase 須評估交易內保存資料與操作紀錄、使用者範圍的唯一操作鍵與 RLS、同鍵內容核對、結果查詢及跨裝置並行。正式 Auth 的確認能力待串接驗證。
+
+R07-2 核准方案：保留原 Promise，另以寫入佇列外的唯讀查詢依原操作識別取得結果證據。既有配方完成紀錄與對應寫入於同次快照保存；新增的成功證據亦須與資料一起保存。查無紀錄或查詢逾時維持 Unknown，晚回應與查詢僅允許一次有效續行。P24 將 Session 成功讀取後的有效／無效判定與讀取失敗分開；P25 僅定義結果確認入口及等待呈現，未決操作不跨重啟保存。P25-A 要求提示期間暫存可靠終局，確認後直接使用，避免再查及重複續行。Web Confirm 回傳 false 時保留原操作識別及鎖。換算證據依 P27 留在 R07-3。Auth 已採版本化 Session 與原 Attempt ID，保存恢復依 P29 留待正式 Auth 整合。P30 提示入口不改變資料證據契約。
+
+Step 3 的 `readRecipeResult` 直接讀取原帳號快照，依操作類型及原識別比對成功紀錄，不經寫入序列。Delete／Restore 比對起始代次與動作，回傳歷史完成代次。舊 Create 紀錄缺少來源欄位，無法證明是 Create 或 Save As，精確結果查詢維持 Unknown，既有冪等回放仍可用。查詢只回成功收據或 Unknown，儲存讀取錯誤由等待端獨立處理；現有快照沒有可靠的終局失敗證據。成功收據不包含可套用到 UI 的快照。
+
+Step 4 Service 稽核：兩個 Prepare 僅讀取，同鍵回放可由已完成紀錄回傳。Create／Update 寫入的原 Promise 若成功回傳，可用其成功結果；Update 回傳 deleted 表示該次沒有更新。明確的 Draft／來源／編輯目標驗證拒絕與核准名稱已不可用，使用 RecipeWriteNotStartedError，表示本次呼叫在嘗試保存前結束。其餘例外保持原樣；AsyncStorage 拒絕、Timeout 或查詢失敗不可推定未提交。唯讀收據仍只證明歷史成功。Create／Save As 的新紀錄回放與查詢均核對原來源；舊紀錄維持相容回放，精確來源查詢仍為 Unknown。Recipe Form 固定原 User ID 與操作識別，只使用成功收據確認終局，不套用歷史資料。目的資料確認失敗只重讀；確認回合與來源鎖維持到必要處理完成。收據依賴配方仍在快照中的限制維持 Accepted Risk，正式永久清理政策另行處理。
+
+Step 5：刪除／復原區分已寫入／同鍵有效回放、已成功但目前週期已變更，以及本次未執行。最後一類只在原 Promise 回傳未執行後發起的唯讀查詢中，同帳號配方與完整刪除／復原版本紀錄可驗證且原鍵不存在，才判定失敗。較早查詢的缺席結果維持 Unknown。缺漏歷史、識別不符、所有權不明、讀取逾時或拒絕皆維持 Unknown。收據只提供原識別及完成代次，Index 仍須依 P23 確認目前資料。舊快照無須遷移。
+換算目前在 Detail 失焦時寫入 latestQuantity，依用戶、配方、單位與 quantityRevision 保護，缺少每次操作鍵與持久化收據。同一代次可有多筆寫入，單看份量或 revision 無法辨認原操作；持久化儲存相同值時目前也可能不寫。依 P27，R07-3 同時處理唯一操作鍵、同次快照收據、成功／失敗證據、相同值結果契約、Quantity Revision 與 Operation Key 分工，以及依 P12／P17／P23／P25／P26 的 Unknown 確認、操作鎖及導覽交接。
+
+Step 6：Startup 透過共用讀取輪次讀取既有 Mock Session。可讀但不存在／格式無效的資料為無有效 Session；AsyncStorage 讀取失敗或逾時不提供登入狀態證據。新寫入以 `{ version: 1, attemptId, session }` 單筆保存；舊格式只支援 Startup。結果確認直接讀取原儲存鍵，核對 Attempt ID、有效 Session 及原操作所有權，不等待寫入佇列。保存、登出及失效清理在同一 JS runtime 序列執行，失效清理僅移除自己的記錄。AsyncStorage 無跨 runtime CAS，查無紀錄或讀寫拒絕不能證明失敗。Mock OTP 請求與重發是同步記憶體操作，正式發送或重發的未知結果契約待正式 Auth 評估。
 
 P23：Mock Snapshot 的請求代次與回應數是畫面端的競態訊號，與資料庫版本分開。來源不明確時重讀；讀取失敗與既有成功寫入分別處理。正式 Supabase 仍須以可靠的資料版本或確認讀取避免舊資料覆蓋，跨裝置及跨分頁交易同步不在 R07-1 範圍。
 

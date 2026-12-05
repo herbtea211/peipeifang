@@ -177,7 +177,7 @@
 
 ## R07｜錯誤與資料一致性
 
-R02～R06 既有清單保留先前實作的回歸記錄。涉及舊背景讀取、Blur 儲存及逾時的判定，以本節的 P08～P23 目標驗收為準。
+R02～R06 既有清單保留先前實作的回歸記錄。涉及舊背景讀取、Blur 儲存及逾時的判定，以本節的 配方 P08～P28、P30 及 Auth P29 的對應目標驗收為準。
 
 - [ ] P08／P10 實作後複驗 ERR-014：確認 Detail 草稿在單位或版本變更時的呈現與寫入。覆蓋單位變更、A → B → A、刪除／復原、相同版本背景更新，以及離開時服務所收到的版本。
 - [ ] Android／iOS 實機複驗讀取與儲存失敗時的導覽、保留 Draft、原生返回及重新取得焦點。Snackbar 佇列、原生 Alert、手勢與無障礙沿用既有待驗收項目。
@@ -194,9 +194,29 @@ R02～R06 既有清單保留先前實作的回歸記錄。涉及舊背景讀取�
 - [ ] P23／F04 永久回歸：故障注入晚到的刪除／復原 ACK、較新 Focus、重疊寫入、確認讀取失敗與逾時、卸載及換帳號。核對常規寫入不多讀、noAdd Retry 不重送寫入、讀取完成才解鎖。
 - [ ] R08 F02：精準驗證同步鎖建立後到 Router Guard 註冊前的返回時序，以及 Android／iOS 原生返回和手勢。
 
-**後續階段尚未實作**
-- [ ] R07-2（P12、其餘資料操作與 Auth 的 P16～P19）：重用 R07-1 適用的設定，驗證每次呼叫或重試 5 秒、寫入晚回、同鍵確認／冪等、查詢逾時、換算與 Auth 的 Unknown 鎖定。重啟正常載入，不恢復未決資料操作。
+**永久回歸與後續階段待驗證**
+- [ ] R07-2（P12、其餘資料操作與 Auth 的 P16～P19）：重用 R07-1 適用的設定，驗證每次呼叫或重試 5 秒、寫入晚回、同鍵確認／冪等、查詢逾時及 Auth 的 Unknown 鎖定。換算證據與交接依 P27 留至 R07-3。重啟正常載入，不恢復未決資料操作。
 - [ ] P10／P11／P15／P20：離開前單次續行、失敗對話框被關閉後仍有處理入口、無效輸入不寫、來源鎖與目的頁就緒銜接。Android／iOS 原生返回及手勢、Web Back／Forward、取消與 URL 一致性。
+- [ ] R07-2：故障注入延遲提交、晚 ACK、查無紀錄、查詢逾時、晚 ACK 與同鍵查詢競爭。確認最多續行一次、無重送、歷史紀錄不覆蓋新資料、背景仍鎖定、換帳號或卸載後 callback 失效。
+- [ ] P24：驗證有效／無有效 Session、兩次讀取失敗或逾時、手動新輪次、晚回應失效、啟動阻擋期間不能登入。
+- [ ] R07-2 Step 2：補驗原生 once 路由失焦／返回。Chromium 直達 Edit → 採購 → 配方，原同帳號表單無重讀，仍可編輯及儲存。受控對照仍可重現 wrapper 的 canInteract 為 false；有效配方表單操作走 RecipeForm 自己的控制。
+- [ ] Step 6 Auth 永久回歸：保存前逾時、提交後遺失回應、同帳號不同 Attempt ID、遲到回應、單次導覽與兩頁固定 Web 確認入口（P25-E）。
+- [ ] Step 6 F01 永久回歸：注入確認提示同步例外、查詢拒絕及發布前準備例外，核對原鎖、確認入口、單次寫入、單次續行及失效回呼。
+- [ ] Step 6 F03-A（Deferred，P29）：正式 Auth 整合時注入 Session 寫入永久等待及舊寫入遲到，驗證登出、清理、後續寫入與 OTP reservation 可恢復，且新 Session 不被舊寫入覆蓋。Mock 已重現阻斷，獨立唯讀查詢仍可執行。
+- [ ] Step 6 F03-B（Deferred，P29）：正式 Auth 整合時注入失效嘗試已持久化、補償清理失敗及重新啟動，驗證 Session 有效性、撤銷狀態與持久化一致性，確認 Startup 拒絕已失效結果。Mock 已重現 Startup 可讀回該筆 Session。
+- [ ] 正式上架前須完成 [P29](./AUTH_SPEC.md#p29session-儲存恢復) 的 F03-A／B。跨 JS runtime 原子操作及一致性驗證維持待辦。
+- [ ] Step 6 原生待驗證：Android／iOS Startup／Auth Gate、Alert 生命週期、切換背景、返回手勢、軟鍵盤、OTP AutoFill 與 VoiceOver／TalkBack。Web 桌面模擬無法代替實機鍵盤測試。
+- [ ] P24-A：Android／iOS 實機核對既有版面、Spinner、錯誤與重試；Chromium 已驗證 280px 窄畫面、兩次失敗或逾時維持 Gate、手動新輪次及舊回應失效。
+- [ ] R08｜P30（Not Verified）：逐項驗證原生 Alert 正常顯示、拋錯與未呈現時的頁內確認、窄螢幕、兩入口競爭、舊回呼、Spinner 與 Unknown 新一輪；卸載、失焦或換帳號後不得續行。Node 已注入同步拋錯、靜默未呈現及重複回呼。
+- [ ] R08｜P25／P25-A 原生 Alert（Android／iOS，Not Verified）：逐項驗證 Add、Edit、Save As、Delete、Restore、Login、Verification。確認原生標題、單一確認鍵、Android 返回鍵、iOS／Android 返回手勢與外部點擊；背景／恢復、失焦／重新取得 Focus、卸載、Session 失效與換帳號後的提示和過期回呼行為。
+- [ ] R08｜原生 Alert 持有操作鎖；按下確認後驗證 Spinner、每次查詢獨立 5 秒、逾時或拒絕後可重新確認，快速重複操作不重送寫入。晚到的可靠結果在按下前不得導覽或通知，按下後優先採用仍有效的證據；Auth 僅有寫入 ACK 時，仍須核對目前 Session。
+- [ ] R08｜VoiceOver／TalkBack：驗證標題朗讀、唯一按鈕可取得焦點並操作、確認期間 Spinner 可辨識、重提示時焦點正確，且無法使用讀屏或返回操作繞過原鎖。
+- [ ] P26：真正的終局衝突依核准規則保持 Unknown 並鎖定，重啟依 P18；恢復機制於正式 Supabase 階段重新評估。
+- [ ] Step 4 F03：追蹤來源 Stack 攔截釋放、dispatch、目的頁 Focus 註冊及畫面提交之間的精準事件時序，及 Web Save As 從 Index 跳 Detail 的瞬間交接。
+- [ ] Step 4：Android／iOS 實機驗證 Recipe Form Unknown Alert、返回及手勢、前背景切換、讀屏與 Spinner 交接；查核原生導覽守衛時序及 Session 切換。
+- [ ] Step 5：Android／iOS 真機驗收 Index Unknown Alert、確認時 Spinner、背景恢復、返回手勢及通知生命週期。依 P28 保留過期刪除週期安靜更新的回歸，另驗證原生失敗通知的重試意圖失效及唯讀重試。
+- [ ] R07-3／P27：驗收 Quantity 原操作識別、成功／失敗收據、原子保存、相同值、revision 分工、Unknown 再確認與導覽交接。
+- [ ] P25-B～D：驗證瀏覽器 Confirm 的 true／false 與被抑制行為、原操作按鈕重新開啟 Confirm，以及刪除／復原 Confirm 回傳 false 後，Index 的「重新確認結果」按鈕只重新開啟 Confirm，保留原鍵、參數及鎖，確認後更新資料及畫面才移除按鈕並解鎖。P25-D-1 按鈕位於 NavigationBar 下方固定區域；保留窄螢幕、空清單及長清單回歸。驗證單次續行及無寫入重送。
 - [ ] P13／P21／P22：原生 Snackbar、FIFO、同 Session 執行前重驗、跨帳號清除、當前錯誤處理不排在自身後方。可操作 Snackbar 的平台在 Sheet 開啟時保留 Draft，關閉後執行，無額外入列通知。
 
 **平台無法保證**：背景切換、系統終止、Web 重整及關頁可能中止非同步流程；驗收應記錄觀察，重啟依 P18 正常載入。

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
@@ -22,6 +22,7 @@ export interface NavigationBarProps {
   leftIconDisabled?: boolean;
   rightIconDisabled?: boolean;
   rightLoading?: boolean;
+  rightAction?: ReactNode;
   onLeftIconPress?: () => void;
   onRightIconPress?: () => void;
   scrollY?: number;
@@ -44,6 +45,7 @@ export function NavigationBar({
   leftIconDisabled = false,
   rightIconDisabled = false,
   rightLoading = false,
+  rightAction,
   onLeftIconPress,
   onRightIconPress,
   scrollY = 0,
@@ -92,8 +94,8 @@ export function NavigationBar({
           </Text>
         )}
       </View>
-      <View style={styles.iconSlot}>
-        {rightLoading ? <ActivityIndicator accessibilityLabel="儲存中" color={LightColors.primary} /> : rightSymbol && (
+      <View style={rightAction ? styles.actionSlot : styles.iconSlot}>
+        {rightAction ?? (rightLoading ? <ActivityIndicator accessibilityLabel="儲存中" color={LightColors.primary} /> : rightSymbol && (
           <Pressable
             accessibilityRole={hasRightIconAction ? 'button' : undefined}
             accessibilityLabel={hasRightIconAction ? rightIconAccessibilityLabel : undefined}
@@ -108,7 +110,7 @@ export function NavigationBar({
               color={rightIconDisabled ? LightColors.buttonDisabled : LightColors.primary}
             />
           </Pressable>
-        )}
+        ))}
       </View>
     </Animated.View>
   );
@@ -130,6 +132,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  actionSlot: { flexShrink: 0, alignItems: 'flex-end', justifyContent: 'center' },
   titleSlot: { flex: 1, minWidth: 0 },
   title: {
     ...Typography.title,

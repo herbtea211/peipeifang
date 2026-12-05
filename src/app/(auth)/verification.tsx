@@ -6,21 +6,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemedText } from '@/components/themed-text';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { LayoutSpacing, LightColors, Typography } from '@/constants/theme';
+import { useAuthAttempt } from '@/hooks/use-auth-attempt';
 import { useAuth } from '@/hooks/use-auth';
 import { getOtpChallenge, requestOtp, verifyOtp } from '@/services/mock-auth';
 import { showAlert } from '@/utils/alert';
 
 export default function VerificationScreen() {
   const router = useRouter();
-  const { verificationEmail, setVerificationEmail, signIn } = useAuth();
+  const { verificationEmail, setVerificationEmail } = useAuth();
   const [code, setCode] = useState('');
   const [focused, setFocused] = useState(false);
   const [selectionStart, setSelectionStart] = useState(0);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, isPending, run, status } = useAuthAttempt();
   const [now, setNow] = useState(Date.now);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const pending = useRef(false);
   const challenge = verificationEmail ? getOtpChallenge(verificationEmail) : undefined;
   const activeCell = Math.min(selectionStart, code.length, 5);
   const remaining = Math.max(0, Math.ceil(((challenge?.resendAt ?? 0) - now) / 1000));
@@ -36,28 +36,23 @@ export default function VerificationScreen() {
 
   async function changeCode(text: string) {
     const next = text.replace(/\D/g, '').slice(0, 6);
-    if (pending.current || next === code) return;
+    if (isPending() || next === code) return;
 
     setCode(next);
     setError('');
     if (next.length !== 6) return;
 
-    pending.current = true;
-    setBusy(true);
-    try {
-      const validationError = await verifyOtp(requestedEmail, next, signIn);
-      if (validationError) setError(validationError);
-    } catch {
+    await run(async (save, isCurrent) => {
+      const validationError = await verifyOtp(requestedEmail, next, save);
+      if (isCurrent() && validationError) setError(validationError);
+    }, () => {
       showAlert('登入失敗', '無法保存登入狀態，請稍後再試。');
       setCode('');
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
+    });
   }
 
   function resend() {
-    if (pending.current || remaining) return;
+    if (isPending() || remaining) return;
     if (!requestOtp(requestedEmail)) {
       showAlert('重新取得失敗', '請稍後再試。');
       return;
@@ -73,10 +68,11 @@ export default function VerificationScreen() {
     <SafeAreaView style={styles.screen}>
       <NavigationBar title="驗證" leftIcon="chevron-left" leftIconAccessibilityLabel="返回登入"
         leftIconDisabled={busy} onLeftIconPress={() => {
-          if (pending.current) return;
+          if (isPending()) return;
           setVerificationEmail(null);
           router.dismissTo('/login');
         }} />
+      {status}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <ThemedText
           accessibilityLiveRegion="polite"

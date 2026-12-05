@@ -39,3 +39,24 @@ export function showAlert(...args: Parameters<typeof Alert.alert>): void {
   const confirm = buttons.find((button) => button.style !== 'cancel');
   (window.confirm(text) ? confirm : cancel[0])?.onPress?.();
 }
+
+// Presentation only. The caller owns the operation and disposes the prompt.
+export function showNativeResultConfirmation(isCurrent: () => boolean, onConfirm: () => void): () => void {
+  let closed = false;
+  const close = () => { closed = true; };
+
+  if (!isCurrent()) return close;
+  try {
+    Alert.alert('尚未確認操作結果', undefined, [{
+      text: '重新確認結果',
+      onPress: () => {
+        if (closed || !isCurrent()) return;
+        close();
+        onConfirm();
+      },
+    }], { cancelable: false });
+  } catch {
+    // The page's confirmation action is already available for this round.
+  }
+  return close;
+}

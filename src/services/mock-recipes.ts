@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Recipe, RecipeDeletionOperation, RecipeDraft, RecipeIndexEntry, RecipeReadResult, RecipeSnapshot } from '@/types/recipe';
+import type { Recipe, RecipeDeletionOperation, RecipeDraft, RecipeIndexEntry, RecipeReadResult, RecipeResultEvidence, RecipeResultOperation, RecipeSnapshot } from '@/types/recipe';
 
 import { isRecipeUnit, parseRecipeQuantity, validRecipeDraft } from '@/utils/recipe-validation';
 
@@ -28,6 +28,103 @@ async function readSnapshot(userId: string): Promise<RecipeSnapshot> {
     throw new Error('Invalid recipe snapshot');
   }
   return { ...snapshot, recipes: snapshot.recipes };
+}
+
+// The caller supplies the original operation's owner. A receipt is historical, not a recipe snapshot.
+export async function readRecipeResult(userId: string, operation: RecipeResultOperation): Promise<RecipeResultEvidence> {
+  const snapshot = await readSnapshot(userId);
+  const { kind, key } = operation;
+  const ownsRecipe = (recipeId: string) =>
+    snapshot.recipes.some((recipe) => recipe.id === recipeId && recipe.userId === userId);
+
+  switch (operation.kind) {
+    case 'create':
+    case 'save-as': {
+      const records = snapshot.completedCreates;
+      const receipt = records && Object.hasOwn(records, key) ? records[key] : undefined;
+      const sourceId = operation.kind === 'save-as' ? operation.sourceId : null;
+      if (receipt?.recipeId === key && receipt.fingerprint === operation.fingerprint &&
+          receipt.sourceId === sourceId && ownsRecipe(receipt.recipeId)) {
+        return { status: 'confirmed-success', kind: operation.kind, recipeId: receipt.recipeId };
+      }
+      break;
+    }
+    case 'update': {
+      const records = snapshot.completedUpdates;
+      const receipt = records && Object.hasOwn(records, key) ? records[key] : undefined;
+      if (receipt?.recipeId === operation.id && receipt.fingerprint === operation.fingerprint && ownsRecipe(operation.id)) {
+        return { status: 'confirmed-success', kind: 'update', recipeId: operation.id };
+      }
+      break;
+    }
+    case 'delete':
+    case 'restore': {
+      const records = snapshot.completedDeletions;
+      const receipt = records && Object.hasOwn(records, key) ? records[key] : undefined;
+      if (receipt?.id === operation.id && receipt.kind === kind && receipt.revision === operation.revision &&
+          ownsRecipe(operation.id)) {
+        return { status: 'confirmed-success', kind, recipeId: operation.id, deletionRevision: receipt.revision + 1 };
+      }
+      break;
+    }
+  }
+  return { status: 'unknown' };
+}
+
+function isDeletionLedger(ledger: RecipeSnapshot['completedDeletions']) {
+  return ledger === undefined || (!!ledger && typeof ledger === 'object' && !Array.isArray(ledger) &&
+    Object.entries(ledger).every(([key, receipt]) => !!key && !!receipt && typeof receipt.id === 'string' &&
+      !!receipt.id && Number.isSafeInteger(receipt.revision) && receipt.revision >= 0 &&
+      (receipt.kind === 'delete' || receipt.kind === 'restore')));
+}
+
+function hasCompleteDeletionHistory(recipe: RecipeIndexEntry, ledger: RecipeSnapshot['completedDeletions']) {
+  const revision = recipe.deletionRevision ?? 0;
+  const receipts = Object.values(ledger ?? {}).filter((receipt) => receipt.id === recipe.id);
+  const revisions = new Set(receipts.map((receipt) => receipt.revision));
+  return receipts.length === revision && revisions.size === revision &&
+    (recipe.deletedAt !== null) === (revision % 2 === 1) &&
+    receipts.every((receipt) => receipt.revision < revision &&
+      receipt.kind === (receipt.revision % 2 === 0 ? 'delete' : 'restore'));
+}
+
+export async function readRecipeDeletionEvidence(userId: string, operation: RecipeDeletionOperation) {
+  if (!userId || !operation.id || !operation.key || !Number.isSafeInteger(operation.revision) || operation.revision < 0 ||
+      (operation.kind !== 'delete' && operation.kind !== 'restore')) return 'unknown' as const;
+  const snapshot = await readSnapshot(userId);
+  const owners = snapshot.recipes.filter(({ id, userId: owner }) => id === operation.id && owner === userId);
+  const [recipe] = owners;
+  const ledger = snapshot.completedDeletions;
+  if (!isDeletionLedger(ledger)) return 'unknown' as const;
+  if (owners.length !== 1 || !recipe || !isCompleteRecipe(recipe) ||
+      (recipe.deletedAt !== null && !Number.isFinite(Date.parse(recipe.deletedAt)))) return 'unknown' as const;
+
+  if (ledger && Object.hasOwn(ledger, operation.key)) {
+    const receipt = ledger[operation.key];
+    return receipt?.id === operation.id && receipt?.kind === operation.kind && receipt?.revision === operation.revision &&
+      ((recipe.deletionRevision ?? 0) > operation.revision + 1 ||
+        (recipe.deletionRevision === operation.revision + 1 && (recipe.deletedAt !== null) === (operation.kind === 'delete')))
+      ? 'confirmed-success' as const : 'unknown' as const;
+  }
+
+  return hasCompleteDeletionHistory(recipe, ledger) ? 'absent' as const : 'unknown' as const;
+}
+
+export async function readRecipeIndexAfterDeletion(userId: string, operation: RecipeDeletionOperation) {
+  const snapshot = await readSnapshot(userId);
+  const targets = snapshot.recipes.filter(({ id, userId: owner }) => id === operation.id && owner === userId);
+  const [target] = targets;
+  return {
+    recipes: activeRecipes(snapshot, userId),
+    canOfferRestore: operation.kind === 'delete' && targets.length === 1 && !!target && target.deletedAt !== null &&
+      Number.isFinite(Date.parse(target.deletedAt)) && target.deletionRevision === operation.revision + 1,
+    canRetry: targets.length === 1 && !!target && isCompleteRecipe(target) &&
+      (target.deletedAt === null || Number.isFinite(Date.parse(target.deletedAt))) &&
+      isDeletionLedger(snapshot.completedDeletions) && hasCompleteDeletionHistory(target, snapshot.completedDeletions) &&
+      !Object.hasOwn(snapshot.completedDeletions ?? {}, operation.key) &&
+      (target.deletionRevision ?? 0) === operation.revision &&
+      (target.deletedAt === null) === (operation.kind === 'delete'),
+  };
 }
 
 function activeRecipes(snapshot: RecipeSnapshot, userId: string): RecipeIndexEntry[] {
@@ -214,12 +311,15 @@ export function recipeFingerprint(draft: RecipeDraft) {
   });
 }
 
-function findCompleted(snapshot: RecipeSnapshot, userId: string, key: string, fingerprint: string) {
+function findCompleted(snapshot: RecipeSnapshot, userId: string, key: string, fingerprint: string, sourceId?: string) {
   const completed = snapshot.completedCreates;
   if (!completed || !Object.hasOwn(completed, key)) return undefined;
   const result = completed[key];
   const recipe = snapshot.recipes.find(({ id, userId: owner }) => id === result.recipeId && owner === userId);
-  if (!recipe || result.fingerprint !== fingerprint) throw new Error('Invalid create replay');
+  if (!recipe || result.fingerprint !== fingerprint ||
+      (result.sourceId !== undefined && (result.recipeId !== key || result.sourceId !== (sourceId ?? null)))) {
+    throw new Error('Invalid create replay');
+  }
   return recipe;
 }
 
@@ -234,18 +334,21 @@ function availableName(snapshot: RecipeSnapshot, userId: string, name: string, e
   return candidate;
 }
 
+// A deterministic business rejection reached before this invocation attempts to persist.
+export class RecipeWriteNotStartedError extends Error {}
+
 function validateCreate(snapshot: RecipeSnapshot, userId: string, draft: RecipeDraft, sourceId?: string) {
   const source = sourceId === undefined ? undefined : snapshot.recipes.find((entry) =>
     entry.id === sourceId && entry.userId === userId && entry.deletedAt !== null);
   if ((sourceId !== undefined && !source) || !validRecipeDraft(draft, source?.name)) {
-    throw new Error('Invalid recipe draft or Save As source');
+    throw new RecipeWriteNotStartedError('Invalid recipe draft or Save As source');
   }
 }
 
 export async function prepareRecipeCreate(userId: string, key: string, draft: RecipeDraft, sourceId?: string) {
   return serializeWrite(userId, async () => {
     const snapshot = await readSnapshot(userId);
-    const completed = findCompleted(snapshot, userId, key, recipeFingerprint(draft));
+    const completed = findCompleted(snapshot, userId, key, recipeFingerprint(draft), sourceId);
     if (completed) return { completed, name: completed.name };
     validateCreate(snapshot, userId, draft, sourceId);
     return { name: availableName(snapshot, userId, draft.name.trim()) };
@@ -256,11 +359,11 @@ export function createRecipe(userId: string, key: string, draft: RecipeDraft, ap
   return serializeWrite(userId, async () => {
     const snapshot = await readSnapshot(userId);
     const fingerprint = recipeFingerprint(draft);
-    const completed = findCompleted(snapshot, userId, key, fingerprint);
+    const completed = findCompleted(snapshot, userId, key, fingerprint, sourceId);
     if (completed) return completed;
     validateCreate(snapshot, userId, draft, sourceId);
     if (availableName(snapshot, userId, draft.name.trim()) !== approvedName) {
-      throw new Error('Approved recipe name is no longer available');
+      throw new RecipeWriteNotStartedError('Approved recipe name is no longer available');
     }
 
     const recipe: Recipe = {
@@ -281,7 +384,7 @@ export function createRecipe(userId: string, key: string, draft: RecipeDraft, ap
     await AsyncStorage.setItem(storageKey(userId), JSON.stringify({
       ...snapshot,
       recipes: [...snapshot.recipes, recipe],
-      completedCreates: { ...snapshot.completedCreates, [key]: { fingerprint, recipeId: recipe.id } },
+      completedCreates: { ...snapshot.completedCreates, [key]: { fingerprint, recipeId: recipe.id, sourceId: sourceId ?? null } },
     } satisfies RecipeSnapshot));
     return recipe;
   });
@@ -302,7 +405,7 @@ function editTarget(snapshot: RecipeSnapshot, userId: string, id: string, key: s
   const result = readComplete(snapshot, userId, id);
   if (result.status === 'deleted') return { status: 'deleted' as const };
   if (result.status !== 'found' || !validRecipeDraft(draft, result.recipe.name)) {
-    throw new Error('Invalid recipe edit');
+    throw new RecipeWriteNotStartedError('Invalid recipe edit');
   }
   return { status: 'ready' as const, recipe: result.recipe, fingerprint,
     name: availableName(snapshot, userId, draft.name.trim(), id) };
@@ -320,7 +423,7 @@ export function updateRecipe(userId: string, id: string, key: string, draft: Rec
     const snapshot = await readSnapshot(userId);
     const target = editTarget(snapshot, userId, id, key, draft);
     if (target.status !== 'ready') return target.status;
-    if (target.name !== approvedName) throw new Error('Approved recipe name is no longer available');
+    if (target.name !== approvedName) throw new RecipeWriteNotStartedError('Approved recipe name is no longer available');
 
     const previous = target.recipe;
     const reset = previous.unit !== draft.unit;
@@ -348,13 +451,19 @@ export function updateRecipe(userId: string, id: string, key: string, draft: Rec
   });
 }
 
-export function changeRecipeDeletion(userId: string, { id, key, revision, kind }: RecipeDeletionOperation) {
+export type RecipeDeletionAttempt =
+  | { status: 'saved'; recipes: RecipeIndexEntry[] }
+  | { status: 'historical' | 'not-applied' };
+
+export function attemptRecipeDeletion(
+  userId: string, { id, key, revision, kind }: RecipeDeletionOperation,
+): Promise<RecipeDeletionAttempt> {
   return serializeWrite(userId, async () => {
     const snapshot = await readSnapshot(userId);
     const matches = snapshot.recipes.filter((entry) => entry.id === id && entry.userId === userId);
     if (matches.length > 1) throw new Error('Duplicate recipe ID');
     const [previous] = matches;
-    if (!previous) return null;
+    if (!previous) return { status: 'not-applied' };
     if (!isCompleteRecipe(previous) ||
         (previous.deletedAt !== null && !Number.isFinite(Date.parse(previous.deletedAt)))) {
       throw new Error('Invalid recipe for deletion or restoration');
@@ -368,11 +477,14 @@ export function changeRecipeDeletion(userId: string, { id, key, revision, kind }
       if (saved.id !== id || saved.kind !== kind || saved.revision !== revision) {
         throw new Error('Invalid deletion replay');
       }
-      if (currentRevision !== revision + 1 || (previous.deletedAt !== null) !== deleting) return null;
+      if (currentRevision > revision + 1) return { status: 'historical' };
+      if (currentRevision !== revision + 1 || (previous.deletedAt !== null) !== deleting) {
+        throw new Error('Invalid deletion receipt revision');
+      }
       refreshQuantityReaders(userId, previous);
-      return activeRecipes(snapshot, userId);
+      return { status: 'saved', recipes: activeRecipes(snapshot, userId) };
     }
-    if (revision !== currentRevision || (previous.deletedAt === null) !== deleting) return null;
+    if (revision !== currentRevision || (previous.deletedAt === null) !== deleting) return { status: 'not-applied' };
 
     const recipe: Recipe = {
       ...previous,
@@ -391,6 +503,11 @@ export function changeRecipeDeletion(userId: string, { id, key, revision, kind }
     // TODO: Apply the owner's lifecycle transition and operation record in one production transaction.
     await AsyncStorage.setItem(storageKey(userId), JSON.stringify(next));
     refreshQuantityReaders(userId, recipe);
-    return activeRecipes(next, userId);
+    return { status: 'saved', recipes: activeRecipes(next, userId) };
   });
+}
+
+export async function changeRecipeDeletion(userId: string, operation: RecipeDeletionOperation) {
+  const result = await attemptRecipeDeletion(userId, operation);
+  return result.status === 'saved' ? result.recipes : null;
 }

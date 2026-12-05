@@ -1,21 +1,30 @@
 import { Image } from 'expo-image';
-import { router, useIsFocused, useNavigation } from 'expo-router';
+import { router, useIsFocused, usePreventRemove } from 'expo-router';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RecipeErrorScreen } from '@/components/recipe-error-screen';
 import { RecipeSkeleton } from '@/components/recipe-skeleton';
+import { Button } from '@/components/ui/button';
 import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
 import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
+import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
 import { useAuth } from '@/hooks/use-auth';
 import { useRecipePageRead } from '@/hooks/use-recipe-page-read';
-import { changeRecipeDeletion, listRecipes } from '@/services/mock-recipes';
+import { listRecipes, readRecipeIndexAfterDeletion } from '@/services/mock-recipes';
+import { observeRecipeDeletion } from '@/services/recipe-deletion-result';
 import type { RecipeDeletionOperation, RecipeIndexEntry } from '@/types/recipe';
-import { showAlert } from '@/utils/alert';
+import { showAlert, showNativeResultConfirmation } from '@/utils/alert';
+
+type DeletionMutation = {
+  operation: RecipeDeletionOperation;
+  phase: 'writing' | 'success' | 'failure' | 'retry';
+  retried: boolean;
+};
 
 export default function RecipesIndex() {
   const userId = useAuth().session?.user.id;
@@ -23,12 +32,38 @@ export default function RecipesIndex() {
 }
 
 function RecipeList({ userId }: { userId: string }) {
-  const navigation = useNavigation();
   const focused = useIsFocused();
   const { copyDestination, setCopyDestination } = useContext(RecipeEditSnapshot);
   const [recipes, setRecipes] = useState<RecipeIndexEntry[]>([]);
-  const load = useCallback(() => listRecipes(userId), [userId]);
-  const { status, read, canInteract, getReadGeneration } = useRecipePageRead(load, setRecipes);
+  const mutation = useRef<DeletionMutation | null>(null);
+  const [operationState, setOperationState] = useState<'idle' | 'busy' | 'confirm' | 'reading'>('idle');
+  const [completedRead, setCompletedRead] = useState<(Awaited<ReturnType<typeof readRecipeIndexAfterDeletion>> & { operation: RecipeDeletionOperation }) | null>(null);
+  const pendingPrompt = useRef<(() => void) | null>(null);
+  const cancelPrompt = useRef<(() => void) | null>(null);
+  const load = useCallback(async () => {
+    const current = mutation.current;
+    if (current && current.phase !== 'writing') {
+      const result = await readRecipeIndexAfterDeletion(userId, current.operation);
+      return { ...result, operation: current.operation };
+    }
+    return { recipes: await listRecipes(userId) };
+  }, [userId]);
+  const accept = useCallback((result: Awaited<ReturnType<typeof load>>) => {
+    setRecipes(result.recipes);
+    if ('operation' in result && result.operation) {
+      setCompletedRead(result);
+    }
+  }, []);
+  const { status, read, canInteract } = useRecipePageRead(load, accept);
+  const registerGuard = useContext(RecipeTabGuardContext);
+  const copyHandoff = focused && copyDestination !== null;
+  const copyGuard = useCallback(() => true, []);
+  usePreventRemove(copyHandoff || operationState !== 'idle');
+  useLayoutEffect(() => {
+    if (!copyHandoff || !canInteract()) return;
+    registerGuard(copyGuard, 'read');
+    return () => registerGuard(copyGuard, 'release-read');
+  }, [canInteract, copyGuard, copyHandoff, registerGuard, status]);
   useEffect(() => {
     if (!focused || !canInteract() || !copyDestination) return;
     const frame = requestAnimationFrame(() => {
@@ -41,49 +76,117 @@ function RecipeList({ userId }: { userId: string }) {
   const notify = useContext(RecipeNoticeContext);
   const active = useRef(false);
   const pending = useRef(new Set<string>());
-  const writeResponses = useRef(0);
-  useLayoutEffect(() => {
-    active.current = true;
-    return () => { active.current = false; };
-  }, []);
   const [scrolled, setScrolled] = useState(false);
 
-  async function changeDeletion(operation: RecipeDeletionOperation, retried = false) {
-    if (!active.current || pending.current.has(operation.id)) return;
-    pending.current.add(operation.id);
-    const readAtStart = getReadGeneration();
-    const startedReady = canInteract();
-    const writesAtStart = writeResponses.current;
-    const deleting = operation.kind === 'delete';
-    let result: RecipeIndexEntry[] | null;
-    try {
-      result = await changeRecipeDeletion(userId, operation);
-    } catch {
-      pending.current.delete(operation.id);
-      if (active.current) {
-        notify(deleting ? '刪除失敗' : '復原失敗', retried ? undefined : {
-          label: '重試',
-          onPress: () => { void changeDeletion(operation, true); },
-        });
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      if (mutation.current) registerGuard(null);
+      cancelPrompt.current?.();
+    };
+  }, [registerGuard]);
+
+  function finishMutation() {
+    mutation.current = null;
+    registerGuard(null);
+    setOperationState('idle');
+  }
+
+  function requestConfirmation(isCurrent: () => boolean) {
+    return new Promise<boolean>((resolve) => {
+      let closeNative: (() => void) | undefined;
+      const finish = (confirmed: boolean) => {
+        if (cancelPrompt.current !== cancel) return;
+        closeNative?.();
+        pendingPrompt.current = null;
+        cancelPrompt.current = null;
+        resolve(confirmed);
+      };
+      const cancel = () => finish(false);
+      cancelPrompt.current = cancel;
+      if (Platform.OS === 'web') {
+        const prompt = () => {
+          if (!isCurrent() || pendingPrompt.current !== prompt) return;
+          let confirmed = false;
+          try {
+            confirmed = window.confirm('尚未確認操作結果\n\n重新確認結果');
+          } catch {
+            // Keep the manual confirmation action available when the host blocks dialogs.
+          }
+          if (confirmed) {
+            setOperationState('busy');
+            finish(true);
+          } else {
+            setOperationState('confirm');
+          }
+        };
+        pendingPrompt.current = prompt;
+        prompt();
+      } else {
+        const canConfirm = () => isCurrent() && cancelPrompt.current === cancel;
+        const accept = () => {
+          if (!canConfirm()) return;
+          setOperationState('busy');
+          finish(true);
+        };
+        pendingPrompt.current = accept;
+        setOperationState('confirm');
+        closeNative = showNativeResultConfirmation(canConfirm, accept);
       }
+    });
+  }
+
+  async function changeDeletion(operation: RecipeDeletionOperation, retried = false) {
+    if (!active.current || !canInteract() || mutation.current || pending.current.has(operation.id)) return;
+    const current: DeletionMutation = { operation, phase: retried ? 'retry' : 'writing', retried };
+    mutation.current = current;
+    registerGuard(() => true);
+    if (retried) {
+      setOperationState('reading');
+      void read(true);
+    } else {
+      void writeDeletion(current);
+    }
+  }
+
+  async function writeDeletion(current: DeletionMutation) {
+    const { operation } = current;
+    current.phase = 'writing';
+    setCompletedRead(null);
+    setOperationState('busy');
+    const isCurrent = () => active.current && mutation.current === current;
+    const observer = observeRecipeDeletion(userId, operation, isCurrent);
+    let result = await observer.initial;
+    while (isCurrent() && result?.status === 'unknown') {
+      if (!await requestConfirmation(isCurrent) || !isCurrent()) return;
+      result = await observer.confirm();
+    }
+    if (!isCurrent() || !result) return;
+
+    current.phase = result.status === 'confirmed-success' ? 'success' : 'failure';
+    setOperationState('reading');
+    void read(true);
+  }
+
+  // The read hook accepts only the latest generation. Wait for its committed ready state
+  // before unlocking the Index or publishing an action from the confirmed lifecycle.
+  useEffect(() => {
+    const current = mutation.current;
+    if (!completedRead || !current || !canInteract() || current.operation !== completedRead.operation ||
+        current.phase === 'writing') return;
+    const { operation, canOfferRestore, canRetry } = completedRead;
+    if (current.phase === 'retry' && canRetry) {
+      void writeDeletion(current);
       return;
     }
-    pending.current.delete(operation.id);
-    if (!active.current) return;
-
-    if (result) {
-      const noOtherWriteResponse = writesAtStart === writeResponses.current;
-      writeResponses.current++;
-      if (startedReady && canInteract() && readAtStart === getReadGeneration() && noOtherWriteResponse) {
-        setRecipes(result);
-      } else if (navigation.isFocused()) {
-        // Invalidate any in-flight read before confirming the current list.
-        void read(true);
-      }
-    } else if (navigation.isFocused()) {
-      void read();
-    }
-    if (result && deleting) {
+    finishMutation();
+    if (current.phase === 'failure') {
+      notify(operation.kind === 'delete' ? '刪除失敗' : '復原失敗', !current.retried && canRetry ? {
+        label: '重試',
+        onPress: () => { void changeDeletion(operation, true); },
+      } : undefined);
+    } else if (current.phase === 'success' && canOfferRestore) {
       notify('已刪除配方', {
         label: '復原',
         cancelLabel: '確定',
@@ -92,10 +195,10 @@ function RecipeList({ userId }: { userId: string }) {
         },
       });
     }
-  }
+  });
 
   function confirmDelete(recipe: RecipeIndexEntry) {
-    if (!active.current || !canInteract() || pending.current.has(recipe.id)) return;
+    if (!active.current || mutation.current || !canInteract() || pending.current.has(recipe.id)) return;
     pending.current.add(recipe.id);
     let answered = false;
     const finish = () => {
@@ -107,7 +210,7 @@ function RecipeList({ userId }: { userId: string }) {
     showAlert('確定刪除這個配方？', undefined, [
       { text: '取消', style: 'cancel', onPress: finish },
       { text: '刪除', style: 'destructive', onPress: () => {
-        if (!finish() || !canInteract()) return;
+        if (!finish() || mutation.current || !canInteract()) return;
         void changeDeletion({
           id: recipe.id,
           key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
@@ -127,10 +230,17 @@ function RecipeList({ userId }: { userId: string }) {
         rightIcon="plus"
         rightIconAccessibilityLabel="新增配方"
         scrollY={scrolled ? 1 : 0}
-        rightIconDisabled={status !== 'ready'}
-        onRightIconPress={() => { if (canInteract()) router.push('/recipes/add'); }}
+        rightIconDisabled={status !== 'ready' || copyHandoff || operationState !== 'idle'}
+        onRightIconPress={() => { if (!copyHandoff && !mutation.current && canInteract()) router.push('/recipes/add'); }}
       />
-      {status === 'loading' ? (
+      {operationState === 'confirm' ? (
+        <View style={styles.confirmation}>
+          <Button label="重新確認結果" level="secondary" showRightIcon={false} onPress={() => pendingPrompt.current?.()} />
+        </View>
+      ) : operationState === 'busy' ? (
+        <ActivityIndicator accessibilityLabel="確認操作結果中" color={LightColors.primary} />
+      ) : null}
+      {status === 'loading' || copyHandoff ? (
         <View style={styles.list}>
           <RecipeSkeleton page="index" />
         </View>
@@ -138,15 +248,17 @@ function RecipeList({ userId }: { userId: string }) {
         <Image source={require('../../../../assets/images/recipes/empty.png')} style={styles.empty} contentFit="contain" />
       ) : (
         <ScrollView
+          scrollEnabled={operationState === 'idle'}
+          pointerEvents={operationState === 'idle' ? 'auto' : 'none'}
           contentContainerStyle={styles.list}
           onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
           scrollEventThrottle={16}>
           <ListGroup items={recipes.map((recipe) => ({
             id: recipe.id,
             label: recipe.name,
-            onDelete: () => confirmDelete(recipe),
+            onDelete: operationState === 'idle' ? () => confirmDelete(recipe) : undefined,
             rightIcon: 'chevron-right',
-            onPress: () => { if (canInteract()) router.push({ pathname: '/recipes/[id]', params: { id: recipe.id } }); },
+            onPress: operationState === 'idle' ? () => { if (!mutation.current && canInteract()) router.push({ pathname: '/recipes/[id]', params: { id: recipe.id } }); } : undefined,
           }))} />
         </ScrollView>
       )}
@@ -156,6 +268,7 @@ function RecipeList({ userId }: { userId: string }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: LightColors.background },
+  confirmation: { alignItems: 'center', paddingBottom: LayoutSpacing.sm },
   empty: { alignSelf: 'center', width: '100%', maxWidth: 304, aspectRatio: 1, marginTop: LayoutSpacing.md },
   list: {
     alignSelf: 'center',

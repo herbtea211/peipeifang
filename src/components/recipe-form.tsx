@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useNavigation, usePreventRemove, type NativeStackNavigationProp } from 'expo-router';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,35 +9,34 @@ import { RecipeIngredientList } from '@/components/recipe-ingredient-list';
 import { RecipeIngredientSheet } from '@/components/recipe-ingredient-sheet';
 import { Button } from '@/components/ui/button';
 import { NavigationBar } from '@/components/ui/navigation-bar';
-import { API_TIMEOUT_MS } from '@/constants/api';
 import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
+import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
 import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
 import { useOpenBottomSheet } from '@/hooks/use-bottom-sheet';
-import { createRecipe, prepareRecipeCreate, prepareRecipeUpdate, recipeFingerprint, updateRecipe } from '@/services/mock-recipes';
-import type { IngredientDraft, Recipe, RecipeDraft } from '@/types/recipe';
-import { showAlert } from '@/utils/alert';
+import { createRecipe, getRecipe, listRecipes, prepareRecipeCreate, prepareRecipeUpdate, readRecipeResult,
+  recipeFingerprint, RecipeWriteNotStartedError, updateRecipe } from '@/services/mock-recipes';
+import type { IngredientDraft, Recipe, RecipeDraft, RecipeResultOperation } from '@/types/recipe';
+import { showAlert, showNativeResultConfirmation } from '@/utils/alert';
+import { waitForApi } from '@/utils/api-wait';
 import { validRecipeDraft } from '@/utils/recipe-validation';
 
+type FormWriteOperation = Extract<RecipeResultOperation, { kind: 'create' | 'update' | 'save-as' }>;
+type WriteResult = { status: 'saved'; id: string } | { status: 'deleted' } | { status: 'refused' };
+
+const unknownTitle = '尚未確認操作結果';
+const confirmLabel = '重新確認結果';
 const emptyDraft: RecipeDraft = { name: '', quantity: '1', unit: '份', ingredients: [] };
 
 function newId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-async function runWithTimeout<T>(run: () => Promise<T>, remaining: number): Promise<T> {
-  if (remaining <= 0) throw new Error('Recipe save timed out');
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      run(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Recipe save timed out')), remaining);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+async function run<T>(request: () => Promise<T>): Promise<T> {
+  const result = await waitForApi(request());
+  if (result.kind === 'fulfilled') return result.value;
+  if (result.kind === 'rejected') throw result.error;
+  throw new Error('Recipe save timed out');
 }
 
 function confirmDuplicate(name: string) {
@@ -77,8 +76,12 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   }>>();
   const openSheet = useOpenBottomSheet();
   const { setCopyDestination } = useContext(RecipeEditSnapshot);
+  const notify = useContext(RecipeNoticeContext);
   const registerTabGuard = useContext(RecipeTabGuardContext);
   const mounted = useRef(true);
+  const confirmWrite = useRef<(() => void) | null>(null);
+  const retryRead = useRef<(() => void) | null>(null);
+  const cancelWait = useRef<(() => void) | null>(null);
   const pending = useRef(false);
   const confirmingLeave = useRef(false);
   const sheetClose = useRef<(() => void) | null>(null);
@@ -86,6 +89,9 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   const [initial] = useState(() => initialDraft(recipe));
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
+  const [confirmAvailable, setConfirmAvailable] = useState(false);
+  const [destinationReadFailed, setDestinationReadFailed] = useState(false);
+  const [retryingDestination, setRetryingDestination] = useState(false);
   const [failed, setFailed] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [departing, setDeparting] = useState(false);
@@ -101,10 +107,13 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
     else router.dismissTo('/recipes');
   }, [recipeId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      cancelWait.current?.();
+      confirmWrite.current = null;
+      retryRead.current = null;
       if (sheetClose.current) openSheet(null);
       sheetClose.current = null;
     };
@@ -146,11 +155,11 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   }, [disablePrevention, guardLeave, registerTabGuard, returnToRecipe]));
 
   useEffect(() => {
-    if (!failed) return;
+    if (!failed && !destinationReadFailed) return;
     const tab = navigation.getParent();
     tab?.setOptions({ tabBarStyle: { display: 'none' } });
     return () => tab?.setOptions({ tabBarStyle: undefined });
-  }, [failed, navigation]);
+  }, [destinationReadFailed, failed, navigation]);
 
   function ingredientSheet(existing?: IngredientDraft) {
     if (pending.current || sheetClose.current) return;
@@ -182,8 +191,127 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
     );
   }
 
+  function requestConfirmation(): Promise<boolean> {
+    return new Promise((resolve) => {
+      let closeNative: (() => void) | undefined;
+      const finish = (confirmed: boolean) => {
+        if (cancelWait.current !== cancel) return;
+        closeNative?.();
+        confirmWrite.current = null;
+        cancelWait.current = null;
+        resolve(confirmed);
+      };
+      const cancel = () => finish(false);
+      cancelWait.current = cancel;
+      if (Platform.OS === 'web') {
+        const ask = () => {
+          if (!mounted.current || confirmWrite.current !== ask) return;
+          let confirmed = false;
+          try {
+            confirmed = window.confirm(unknownTitle + '\n\n' + confirmLabel);
+          } catch {
+            // A host that blocks the prompt can still expose the manual confirmation action.
+          }
+          if (confirmed) {
+            setConfirmAvailable(false);
+            finish(true);
+          } else {
+            setConfirmAvailable(true);
+          }
+        };
+        confirmWrite.current = ask;
+        ask();
+      } else {
+        const canConfirm = () => mounted.current && cancelWait.current === cancel;
+        const accept = () => {
+          if (!canConfirm()) return;
+          setConfirmAvailable(false);
+          finish(true);
+        };
+        confirmWrite.current = accept;
+        setConfirmAvailable(true);
+        closeNative = showNativeResultConfirmation(canConfirm, accept);
+      }
+    });
+  }
+
+  async function write(
+    identity: FormWriteOperation, original: Promise<WriteResult>,
+  ): Promise<WriteResult | undefined> {
+    const evidence: { terminal?: WriteResult; conflict?: boolean } = {};
+    void original.then((result) => {
+      evidence.terminal = result;
+    }, (error: unknown) => {
+      if (error instanceof RecipeWriteNotStartedError) evidence.terminal = { status: 'refused' };
+    });
+
+    const initialWait = await waitForApi(original);
+    if (!mounted.current) return;
+    if (initialWait.kind === 'fulfilled') return initialWait.value;
+
+    async function confirmResult(): Promise<WriteResult | undefined> {
+      const beforeLookup = evidence.terminal;
+      if (beforeLookup && beforeLookup.status !== 'refused') return beforeLookup;
+
+      // Each confirmation owns one wait window. Storage reads cannot be cancelled,
+      // but a timed-out read has no path to update the evidence or advance the form.
+      const checked = await waitForApi(readRecipeResult(userId, identity));
+      if (!mounted.current) return;
+      const terminal = evidence.terminal;
+      if (checked.kind === 'fulfilled' && checked.value.status === 'confirmed-success') {
+        const { recipeId } = checked.value;
+        if (terminal?.status === 'deleted' || (terminal?.status === 'saved' && terminal.id !== recipeId)) {
+          console.warn('Conflicting results for the same recipe operation.');
+          evidence.conflict = true;
+          return;
+        }
+        return { status: 'saved', id: recipeId };
+      }
+      if (terminal && (terminal.status !== 'refused' || checked.kind === 'fulfilled')) return terminal;
+    }
+
+    if (initialWait.kind === 'rejected' && initialWait.error instanceof RecipeWriteNotStartedError) {
+      const checked = await confirmResult();
+      if (!mounted.current || checked) return checked;
+    }
+
+    while (mounted.current) {
+      if (!await requestConfirmation() || !mounted.current) return;
+      if (evidence.conflict) continue;
+      const checked = await confirmResult();
+      if (!mounted.current || checked) return checked;
+    }
+  }
+
+  async function readDestination(targetId?: string): Promise<'ready' | 'invalid' | undefined> {
+    const load = (): Promise<'ready' | 'invalid'> => targetId
+      ? getRecipe(userId, targetId).then(({ status }) => status === 'found' ? 'ready' : 'invalid')
+      : listRecipes(userId).then(() => 'ready' as const);
+
+    while (mounted.current) {
+      let result = await waitForApi(load());
+      if (!mounted.current) return;
+      if (result.kind !== 'fulfilled') result = await waitForApi(load());
+      if (!mounted.current) return;
+      if (result.kind === 'fulfilled') return result.value;
+
+      setDestinationReadFailed(true);
+      setRetryingDestination(false);
+      const retry = await new Promise<boolean>((resolve) => {
+        cancelWait.current = () => resolve(false);
+        retryRead.current = () => {
+          retryRead.current = null;
+          setRetryingDestination(true);
+          resolve(true);
+        };
+      });
+      cancelWait.current = null;
+      if (!retry) return;
+    }
+  }
+
   async function save() {
-    if (pending.current || dragging || sheetClose.current || !valid || (recipeId && !dirty)) return;
+    if (pending.current || confirmingLeave.current || dragging || sheetClose.current || !valid || (recipeId && !dirty)) return;
     pending.current = true;
     setSaving(true);
     Keyboard.dismiss();
@@ -191,16 +319,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
       operation.current = { key: newId(), fingerprint };
     }
     const attempt = operation.current;
-    let remaining = API_TIMEOUT_MS;
-    async function run<T>(request: () => Promise<T>) {
-      const start = Date.now();
-      try {
-        return await runWithTimeout(request, remaining);
-      } finally {
-        remaining -= Date.now() - start;
-      }
-    }
-
+    let handedOff = false;
     try {
       let saved = false;
       let copiedId: string | undefined;
@@ -212,7 +331,14 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
             if (!await confirmDuplicate(prepared.name) || !mounted.current) return;
             attempt.approvedName = prepared.name;
           }
-          saved = await run(() => updateRecipe(userId, recipeId, attempt.key, draft, prepared.name)) === 'saved';
+          const result = await write(
+            { kind: 'update', id: recipeId, key: attempt.key, fingerprint },
+            updateRecipe(userId, recipeId, attempt.key, draft, prepared.name).then((status) =>
+              status === 'saved' ? { status, id: recipeId } : { status }),
+          );
+          if (!mounted.current || !result) return;
+          if (result.status === 'refused') throw new Error('Recipe update refused');
+          saved = result.status === 'saved';
         } else {
           saved = prepared.status === 'saved';
         }
@@ -244,16 +370,28 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
             if (!mounted.current) return;
             creation.approvedName = prepared.name;
           }
-          const created = await run(() => createRecipe(userId, creation.key, createDraft, prepared.name, recipeId));
+          const identity = { key: creation.key, fingerprint: recipeFingerprint(createDraft) };
+          const created = await write(
+            recipeId ? { ...identity, kind: 'save-as', sourceId: recipeId } : { ...identity, kind: 'create' },
+            createRecipe(userId, creation.key, createDraft, prepared.name, recipeId).then(({ id }) => ({ status: 'saved', id })),
+          );
+          if (!mounted.current || !created) return;
+          if (created.status !== 'saved') throw new Error('Recipe create refused');
           if (recipeId) copiedId = created.id;
         } else if (recipeId) {
           copiedId = prepared.completed.id;
         }
       }
       if (!mounted.current) return;
+      const destination = await readDestination(copiedId ?? recipeId);
+      if (!mounted.current || !destination) return;
       setDeparting(true);
+      handedOff = true;
       disablePrevention();
-      if (copiedId && Platform.OS === 'web') {
+      if (destination === 'invalid') {
+        router.dismissTo('/recipes');
+        notify('無法開啟此配方');
+      } else if (copiedId && Platform.OS === 'web') {
         // Let Index regain focus and register its browser history entry before pushing the copy.
         setCopyDestination(copiedId);
         router.dismissTo('/recipes');
@@ -279,8 +417,10 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
     } catch {
       if (mounted.current) setFailed(true);
     } finally {
-      pending.current = false;
-      if (mounted.current) setSaving(false);
+      if (!handedOff) {
+        pending.current = false;
+        if (mounted.current) setSaving(false);
+      }
     }
   }
 
@@ -295,6 +435,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
     });
   }
 
+  if (destinationReadFailed) return <RecipeErrorScreen retrying={retryingDestination} onRetry={() => retryRead.current?.()} />;
   if (failed) return <RecipeErrorScreen retrying={false} onRetry={() => setFailed(false)} />;
 
   return (
@@ -305,6 +446,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         leftIconAccessibilityLabel="返回配方"
         leftIconDisabled={saving}
         onLeftIconPress={() => {
+          if (pending.current) return;
           if (recipeId) {
             if (!guardLeave(() => { disablePrevention(); returnToRecipe(); })) returnToRecipe();
           } else if (router.canGoBack()) router.back();
@@ -314,6 +456,9 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         rightIconAccessibilityLabel="儲存配方"
         rightIconDisabled={saving || dragging || !valid || (!!recipeId && !dirty)}
         rightLoading={saving}
+        rightAction={confirmAvailable ? (
+          <Button label={confirmLabel} level="secondary" showRightIcon={false} onPress={() => confirmWrite.current?.()} />
+        ) : undefined}
         onRightIconPress={() => void save()}
       />
       <ScrollView

@@ -4,7 +4,7 @@
 - Phase: Phase 4 — Page Integration
 - Branch: `phase-4/page-integration`
 - Status: Approved
-- Specification: Q1–Q58、P01～P23
+- Specification: Q1–Q58、P01～P28
 - Design Reference: `Recipe.zip`（原指令稱 `Recipe(1).zip`）及對話補充的材料拖曳示意圖
 
 ## 01｜Scope
@@ -14,7 +14,7 @@
 
 遵循 AGENTS.md、DEV_PLAN.md、ERROR_LOG.md；先做 Native Capability Assessment；重用既有元件、Design Tokens 與原生能力；不逐一將 Figma Frame 轉為 View，不提前建立不必要的 Hook、Context、Service、Repository，不任意新增套件。開發與真機測試並行。
 
-P08～P23 已定案，實作與驗收進度見 [DEV_PLAN](./DEV_PLAN.md)；本文件描述產品目標。
+配方相關的 P08～P28 與 P30 已定案，實作與驗收進度見 [DEV_PLAN](./DEV_PLAN.md)；本文件描述產品目標。
 
 ## 02｜Navigation
 - 在現有 Recipes Tab 下建立 Recipes Stack，保留 `/recipes`、Auth Guard 與既有 Tabs。第二個 Tab 維持「採購」。
@@ -114,7 +114,7 @@ Menu 完整名稱，選取欄位、清單及 Detail 使用 Display Label；重�
 - 頁面讀取使用 Skeleton + Pulse，隱藏舊內容，保留並鎖定導覽列（P08／P09／P14）。操作等待使用 Spinner。
 - Add／Edit 儲存顯示 ActivityIndicator、保留表單並鎖定欄位、材料、重複儲存及離開。必要重名／另存確認與當前操作的結果確認仍可操作；目的頁就緒後才解除交接鎖。
 - P17 統一每次 API 呼叫或重試 5 秒，不含等待使用者確認。讀取逾時依 P09；寫入逾時依 P12；查詢逾時維持 Unknown。
-- 一次獨立寫入使用唯一操作鍵或可靠識別。逾時沿用原識別確認結果；安全同鍵重送須具備可靠冪等與結果判定能力。已確認終止後，新內容使用新鍵（P12）。
+- 一次獨立寫入使用唯一操作鍵或可靠識別。逾時沿用原識別確認結果；Unknown 期間只確認結果，不重新執行寫入。已確認終止後，新內容使用新鍵（P12）。
 - 防止舊請求／重試覆蓋新換算值、重新讀取造成畫面回退、舊換算覆蓋單位重設、離開後回應錯誤導向、重複點擊重複寫入。採最小必要實作，不提前建複雜同步框架。
 
 ## 11｜Error Handling
@@ -173,7 +173,7 @@ Android 優先原生 Snackbar Long，遵循無障礙設定，不自行計時。P
 - [ ] TypeScript、ESLint、Expo Web Build、Auth、Navigation、共用元件、ERROR_LOG 回歸。
 - [ ] 未執行真機測試記錄 PENDING_TESTS，不標記通過。
 
-## 15｜R07 已定案產品行為 P08～P23
+## 15｜R07 已定案產品行為 P08～P28、P30
 
 P19 的 Auth 執行責任及全專案 Loading 原則見 [APP_ARCHITECTURE](./APP_ARCHITECTURE.md)。以下行為待實作驗收。
 
@@ -260,9 +260,9 @@ Unknown 狀態不得使用放棄儲存流程。
 
 查無操作紀錄不等於寫入失敗。
 
-原操作仍在執行時不得任意重送。
+原操作仍在執行或結果未知時不得重送。沿用原 Promise 與寫入佇列外的唯讀同鍵紀錄，保留原始參數。晚回應與查詢最多觸發一次有效續行。歷史成功仍須依 P23 確認目前資料有效性。
 
-若需要同鍵重送，必須具備可靠的冪等及結果判定能力。
+Unknown 期間禁止重新執行原始寫入，包括同鍵重送，只允許觀察原 Promise 或唯讀查詢原結果。查無紀錄仍維持 Unknown。可靠確認操作已終止後，依既定成功或失敗流程續行。符合產品規格的後續重試仍須保留適用的冪等、操作識別及 Fingerprint 規則；本決策不新增任何自動寫入重試。
 
 歷史操作成功與該結果目前是否仍有效，須分開判定。
 
@@ -398,6 +398,54 @@ Android 原生 Snackbar 點擊回饋列入實機驗收。
 ### P23｜防止舊快照覆蓋較新資料
 
 較早產生的快照不得覆蓋較新且已確認有效的資料。當 API 回應順序與更新順序不一致時，先確認資料有效性，必要時重讀，完成 UI 更新後才解除相關操作鎖。適用全系統資料操作、Mock Service 與正式 Supabase API。R07-1 實作範圍限 Recipe Index 的刪除／復原回應。
+
+### P24｜Startup Session Read
+
+- App 啟動先確認儲存的 Session，每次讀取獨立計時 5 秒。第一次失敗或逾時自動重試一次，第二次失敗維持啟動阻擋並顯示錯誤與手動重試。手動重試開啟新一輪。
+- 確認有效才進入 Main Tabs，確認沒有有效 Session 才進入 Login。讀取失敗不得視為未登入。確認前不得開始登入，逾時或已失效的回應不得更新 Session 或導航。
+
+#### P24-A｜AuthStart 錯誤呈現
+保留既有啟動插圖、版面、Design Tokens 及 Typography。連續兩次讀取失敗後停止 Spinner，顯示「無法讀取登入狀態」及既有 Button「重試」。點擊後恢復 Spinner 並開啟新一輪，Session 尚未確認前維持啟動阻擋。
+
+### P25｜Unknown Result Confirmation UI
+
+- API 逾時且結果未知時維持操作鎖，顯示 Native Alert「尚未確認操作結果」，按鈕「重新確認結果」。Android 採用 `cancelable: false`。
+- 按下後關閉 Alert，顯示既有 Operation Loading Spinner，執行原操作的結果確認，每次確認獨立限時 5 秒。
+- 確認成功或失敗各自續行原流程。仍未知時再次顯示 Alert，維持操作鎖；同時最多一個 Unknown Alert 與一次確認，失效 callback 不得確認、更新或導航。
+- 採用平台原生提示與既有 Spinner。
+
+#### P25-A｜Native Alert 與晚回應
+提示顯示期間若取得可靠終局，暫存結果並維持提示及操作鎖。按下「重新確認結果」後優先使用已有結果，已有可靠證據時不再查詢。必要資料、畫面及導覽交接完成後才解鎖，成功或失敗續行最多一次。
+
+#### P25-B｜Expo Web
+Android／iOS 採用 Native Alert。Web 採用 `window.confirm()` 並接受瀏覽器按鈕文字。僅回傳 `true` 時執行結果確認或使用已確認結果，回傳 `false` 時保留鎖及原操作識別。不建立 Web 專用 Dialog。
+
+#### P25-C｜Web 取消後的備援入口
+優先將原操作按鈕改為「重新確認結果」，點擊後重新開啟 `window.confirm()`，不重新執行原寫入。鎖定其他操作，完成必要處理後恢復原狀。
+
+##### P25-C-1｜Recipe Form 的 Expo Web 備援入口
+Add、Edit 及 Save As 的 Confirm 回傳 false 時，NavigationBar 右側的儲存勾選暫時替換成既有文字 Button「重新確認結果」，沿用 Typography 與 Design Tokens。按下只重新開啟 Confirm，沿用原鍵、Fingerprint、參數及操作鎖。其他操作保持鎖定。完成結果確認、資料及導覽交接後恢復原狀；窄螢幕仍須完整顯示文字並可操作。Android／iOS 沿用 P25／P25-A。
+
+#### P25-D｜刪除／復原的 Web 備援入口
+Web 的 `window.confirm()` 回傳 `false` 後，Index 顯示既有 Button「重新確認結果」，沿用 Design Tokens。按下只重新開啟 Confirm，保留原 Operation Key、原參數與操作鎖，不重送 Delete／Restore。確認結果並更新資料及畫面後，移除按鈕並解除鎖定。此流程不建立 Web Snackbar，Android／iOS 原生提示及 R07-4 通知佇列維持原規格。
+
+##### P25-D-1｜Web Index 固定備援區（Approved，方案 B）
+Confirm 回傳 false 或被瀏覽器抑制後，NavigationBar 下方固定區域顯示既有文字 Button「重新確認結果」，沿用 Typography 與 Design Tokens。按鈕不隨清單捲動，空清單亦可用，不替換右側新增圖示。僅重新開啟 Confirm，其餘操作維持原鎖，終局及必要畫面更新完成後移除。原生維持 P25／P25-A。
+
+#### P30｜Native Unknown 頁內確認入口
+
+Android／iOS 的 Add、Edit、Save As、Delete、Restore 進入 Unknown 時，同時開放既有「重新確認結果」頁內入口及 P25／P25-A 原生 Alert。配方表單沿用 NavigationBar 右側位置；Index 沿用 NavigationBar 下方固定區域。Auth 入口另見 [Auth 規格](./AUTH_SPEC.md)。
+
+每輪只嘗試呈現一次原生 Alert。即使呈現拋出例外或原生未顯示，頁內入口仍可使用。Alert 與頁內按鈕互斥，第一個有效回呼開始確認、恢復 Spinner 並使其餘回呼失效。結果仍未知才開啟新一輪。保留原操作鎖、識別及證據，沿用 P23／P25-A 的續行規則。Web 維持 P25-B～E。
+
+### P26｜終局證據衝突
+原 Promise 與同一操作的可靠終局證據若真正衝突，維持 Unknown 與原操作鎖，不採用任一結果、不重送寫入。Mock 階段不新增權威終局紀錄或衝突處理 UI。App 重啟依 P18；正式 Supabase 階段再評估權威紀錄與恢復機制。
+
+### P27｜Quantity Evidence（Approved，方案 B）
+換算結果證據移至 R07-3，與 Detail 離開前儲存與導覽交接一起實作。必要範圍包含每次寫入的唯一識別、可靠成功／失敗證據、原寫入與收據的持久化一致性、相同份量值的結果契約、Quantity Revision 與 Operation Key 的責任區分、Unknown 確認及操作鎖／交接，遵循 P12／P17／P23／P25／P26。Step 5 維持現有失焦寫入及資料欄位。
+
+### P28｜過期刪除週期安靜更新（Approved，方案 A）
+歷史成功與目前資料有效性分開判定。原刪除週期已失效時，依 P23 重讀目前資料，不顯示過期成功通知或 Undo；畫面更新後才解鎖。目前仍在原週期，沿用既有通知及 Undo。R07-4 的通知佇列與跨頁操作遵循同一規則。
 
 ## 16｜Deferred Items / Pending Decisions
 正式 API：Supabase Schema、PostgreSQL Transaction、RLS、正式 Idempotency、跨裝置並行重名及寫入順序、未知儲存結果確認、永久清理政策、Timeout 實測、啟動失敗觸發。
