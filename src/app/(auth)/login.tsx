@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { SocialLoginButton } from '@/components/ui/social-login-button';
 import { LayoutSpacing, LightColors } from '@/constants/theme';
+import { useAndroidRootBack } from '@/hooks/use-android-root-back';
 import { useAuthAttempt } from '@/hooks/use-auth-attempt';
 import { useAuth } from '@/hooks/use-auth';
 import { mockSocialLogin, requestOtp } from '@/services/mock-auth';
@@ -19,6 +20,7 @@ export default function LoginScreen() {
   const { setVerificationEmail } = useAuth();
   const [email, setEmail] = useState('');
   const { busy, isPending, run, status } = useAuthAttempt();
+  useAndroidRootBack(isPending);
   const normalizedEmail = email.trim().toLowerCase();
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
 

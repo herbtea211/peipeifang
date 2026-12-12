@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
+import { useAndroidRootBack } from '@/hooks/use-android-root-back';
 import { useRecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
 import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
@@ -80,7 +81,7 @@ function RecipeList({ userId }: { userId: string }) {
   }, [canInteract, copyDestination, focused, setCopyDestination, status]);
   const notify = useContext(RecipeNoticeContext);
   const sheetVisible = useContext(BottomSheetContext)?.visible;
-  const { acquire, backgroundLocked, enqueueDeletion } = useContext(RecipeOperationContext);
+  const { acquire, backgroundLocked, enqueueDeletion, isSystemBackBlocked } = useContext(RecipeOperationContext);
   const active = useRef(false);
   const confirmingDelete = useRef<(() => void) | undefined>(undefined);
   const indexAvailable = useRef(false);
@@ -88,6 +89,8 @@ function RecipeList({ userId }: { userId: string }) {
   const queueReady = useCallback(() =>
     active.current && indexAvailable.current && canInteract() && !confirmingDelete.current, [canInteract]);
   const [scrolled, setScrolled] = useState(false);
+  useAndroidRootBack(() => !canInteract() || isSystemBackBlocked() || copyHandoff ||
+    operationState !== 'idle' || mutation.current !== null || confirmingDelete.current !== undefined);
 
   useLayoutEffect(() => {
     active.current = true;

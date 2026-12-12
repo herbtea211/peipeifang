@@ -10,4 +10,5 @@ export const RecipeOperationContext = createContext({
   backgroundLocked: false,
   acknowledgedDeletionRoute: null as string | null,
   isBackgroundLocked: (): boolean => false,
+  isSystemBackBlocked: (): boolean => false,
 });

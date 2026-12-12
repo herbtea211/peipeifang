@@ -59,6 +59,9 @@ function UserTabs({ userId }: { userId: string }) {
   const guard = useRef<RecipeTabGuard | null>(null);
   const readGuard = useRef<RecipeTabGuard | null>(null);
   const handoff = useRef<{ destination: RecipeDetailDestination; finish?: () => void } | null>(null);
+  const isSystemBackBlocked = useCallback(() => (
+    sheetBlocked.current || readGuard.current !== null || handoff.current !== null || isBackgroundLocked()
+  ), [isBackgroundLocked]);
   const [deletionExit, setDeletionExit] = useState<{ key: string; finish: () => void } | null>(null);
   const ready = useCallback(() => active.current && !sheetBlocked.current && !readGuard.current && !handoff.current, []);
   const wake = useCallback(() => {
@@ -129,7 +132,7 @@ function UserTabs({ userId }: { userId: string }) {
 
   return (
     <RecipeOperationContext.Provider value={{ acquire: queue.acquire, enqueueDeletion,
-      acknowledgedDeletionRoute: deletionExit?.key ?? null, backgroundLocked, isBackgroundLocked }}>
+      acknowledgedDeletionRoute: deletionExit?.key ?? null, backgroundLocked, isBackgroundLocked, isSystemBackBlocked }}>
       <RecipeNoticeContext.Provider value={notify}>
         <RecipeTabGuardContext.Provider value={registerGuard}>
           <RecipeDetailHandoffContext.Provider value={{ begin, complete, retarget }}>
