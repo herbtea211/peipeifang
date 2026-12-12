@@ -1,6 +1,7 @@
-import { useIsFocused, useNavigation, usePreventRemove } from 'expo-router';
+import { useIsFocused, useNavigation, usePreventRemove, useRoute } from 'expo-router';
 import { useCallback, useContext, useLayoutEffect, useRef } from 'react';
 
+import { RecipeOperationContext } from '@/hooks/recipe-operation-context';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
 import { useReadRound } from '@/hooks/use-read-round';
 
@@ -9,6 +10,8 @@ export function useRecipePageRead<T>(
 ) {
   const navigation = useNavigation();
   const focused = useIsFocused();
+  const { key } = useRoute();
+  const { acknowledgedDeletionRoute, backgroundLocked, isBackgroundLocked } = useContext(RecipeOperationContext);
   const registerGuard = useContext(RecipeTabGuardContext);
   const blocked = useRef(enabled);
   const completed = useRef(false);
@@ -59,7 +62,7 @@ export function useRecipePageRead<T>(
     registerGuard(tabGuard, 'release-read');
   }, [getGeneration, registerGuard, roundId, roundStatus, tabGuard]);
 
-  usePreventRemove(enabled && focused && status !== 'ready');
+  usePreventRemove(focused && acknowledgedDeletionRoute !== key && (backgroundLocked || (enabled && status !== 'ready')));
 
   useLayoutEffect(() => {
     if (!focused || status !== 'failed') return;
@@ -68,6 +71,7 @@ export function useRecipePageRead<T>(
     return () => tab?.setOptions({ tabBarStyle: undefined });
   }, [focused, navigation, status]);
 
-  const canInteract = useCallback(() => !blocked.current && navigation.isFocused(), [navigation]);
-  return { status, read, canInteract, getReadGeneration: getGeneration };
+  const isPageReady = useCallback(() => !blocked.current && navigation.isFocused(), [navigation]);
+  const canInteract = useCallback(() => isPageReady() && !isBackgroundLocked(), [isBackgroundLocked, isPageReady]);
+  return { status, read, canInteract, isPageReady, getReadGeneration: getGeneration };
 }

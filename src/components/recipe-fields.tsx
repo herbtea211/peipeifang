@@ -4,22 +4,26 @@ import { StyleSheet, View } from 'react-native';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Menu } from '@/components/ui/menu';
-import { recipeUnits } from '@/constants/recipe-units';
+import { formatAddRecipeUnit, formatRecipeYieldUnit, recipeUnits } from '@/constants/recipe-units';
 import { LayoutSpacing } from '@/constants/theme';
 import type { IngredientDraft } from '@/types/recipe';
 
 type Fields = Omit<IngredientDraft, 'id'>;
 
-export function RecipeFields({ fields, onChange, ingredient = false, disabled = false, originalName }: {
+export function RecipeFields({ fields, onChange, ingredient = false, disabled = false, originalName,
+  addingRecipe = false }: {
   fields: Fields;
   onChange: (fields: Fields) => void;
   ingredient?: boolean;
   disabled?: boolean;
   originalName?: string;
+  addingRecipe?: boolean;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const nameLabel = ingredient ? '材料名稱' : '配方名稱';
-  const quantityLabel = ingredient ? '材料數量' : '製成數量';
+  const ingredientLabel = addingRecipe ? '原料' : '材料';
+  const nameLabel = ingredient ? `${ingredientLabel}名稱` : '配方名稱';
+  const quantityLabel = ingredient ? `${ingredientLabel}數量` : '製成數量';
+  const formatUnit = addingRecipe ? formatAddRecipeUnit : ingredient ? undefined : formatRecipeYieldUnit;
 
   return (
     <View style={styles.fields}>
@@ -43,7 +47,7 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
             value={fields.quantity}
             onChangeText={(quantity) => onChange({ ...fields, quantity })}
             keyboardType="decimal-pad"
-            placeholder={quantityLabel}
+            placeholder={ingredient && addingRecipe ? '數量' : quantityLabel}
             accessibilityLabel={quantityLabel}
             disabled={disabled}
             rightIcon="x"
@@ -53,9 +57,9 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
         </View>
         <Button
           level="secondary"
-          label={fields.unit}
+          label={formatUnit?.(fields.unit) ?? fields.unit}
           rightIcon="chevron-down"
-          accessibilityLabel={ingredient ? '材料單位' : '製成單位'}
+          accessibilityLabel={ingredient ? `${ingredientLabel}單位` : '製成單位'}
           disabled={disabled}
           onPress={() => setMenuOpen((open) => !open)}
         />
@@ -63,6 +67,7 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
       {menuOpen && !disabled && (
         <Menu groups={recipeUnits.map((group) => group.map((unit) => ({
           ...unit,
+          label: formatUnit?.(unit.id, unit.label) ?? unit.label,
           selected: fields.unit === unit.id,
           onPress: () => {
             onChange({ ...fields, unit: unit.id });

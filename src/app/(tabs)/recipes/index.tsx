@@ -10,20 +10,24 @@ import { Button } from '@/components/ui/button';
 import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
+import { useRecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
 import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
+import { RecipeOperationContext } from '@/hooks/recipe-operation-context';
 import { useAuth } from '@/hooks/use-auth';
+import { BottomSheetContext } from '@/hooks/use-bottom-sheet';
 import { useRecipePageRead } from '@/hooks/use-recipe-page-read';
 import { listRecipes, readRecipeIndexAfterDeletion } from '@/services/mock-recipes';
-import { observeRecipeDeletion } from '@/services/recipe-deletion-result';
+import { observeRecipeDeletion, publishRecipeDeletionNotice } from '@/services/recipe-deletion-result';
 import type { RecipeDeletionOperation, RecipeIndexEntry } from '@/types/recipe';
 import { showAlert, showNativeResultConfirmation } from '@/utils/alert';
 
 type DeletionMutation = {
   operation: RecipeDeletionOperation;
-  phase: 'writing' | 'success' | 'failure' | 'retry';
+  phase: 'writing' | 'success' | 'failure' | 'validate';
   retried: boolean;
+  finish: () => void;
 };
 
 export default function RecipesIndex() {
@@ -54,7 +58,8 @@ function RecipeList({ userId }: { userId: string }) {
       setCompletedRead(result);
     }
   }, []);
-  const { status, read, canInteract } = useRecipePageRead(load, accept);
+  const { status, read, canInteract, isPageReady } = useRecipePageRead(load, accept);
+  useRecipeDetailDestination(isPageReady);
   const registerGuard = useContext(RecipeTabGuardContext);
   const copyHandoff = focused && copyDestination !== null;
   const copyGuard = useCallback(() => true, []);
@@ -74,23 +79,40 @@ function RecipeList({ userId }: { userId: string }) {
     return () => cancelAnimationFrame(frame);
   }, [canInteract, copyDestination, focused, setCopyDestination, status]);
   const notify = useContext(RecipeNoticeContext);
+  const sheetVisible = useContext(BottomSheetContext)?.visible;
+  const { acquire, backgroundLocked, enqueueDeletion } = useContext(RecipeOperationContext);
   const active = useRef(false);
-  const pending = useRef(new Set<string>());
+  const confirmingDelete = useRef<(() => void) | undefined>(undefined);
+  const indexAvailable = useRef(false);
+  const operationGuard = useCallback(() => true, []);
+  const queueReady = useCallback(() =>
+    active.current && indexAvailable.current && canInteract() && !confirmingDelete.current, [canInteract]);
   const [scrolled, setScrolled] = useState(false);
 
   useLayoutEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
-      if (mutation.current) registerGuard(null);
+      registerGuard(operationGuard, 'release');
       cancelPrompt.current?.();
+      mutation.current?.finish();
+      confirmingDelete.current?.();
+      confirmingDelete.current = undefined;
     };
-  }, [registerGuard]);
+  }, [operationGuard, registerGuard]);
 
-  function finishMutation() {
+  useLayoutEffect(() => {
+    indexAvailable.current = focused && !sheetVisible && !copyHandoff && canInteract();
+    return () => {
+      indexAvailable.current = false;
+    };
+  }, [backgroundLocked, canInteract, copyHandoff, focused, sheetVisible, status]);
+
+  function finishMutation(current: DeletionMutation) {
     mutation.current = null;
-    registerGuard(null);
+    registerGuard(operationGuard, 'release');
     setOperationState('idle');
+    current.finish();
   }
 
   function requestConfirmation(isCurrent: () => boolean) {
@@ -137,16 +159,33 @@ function RecipeList({ userId }: { userId: string }) {
     });
   }
 
-  async function changeDeletion(operation: RecipeDeletionOperation, retried = false) {
-    if (!active.current || !canInteract() || mutation.current || pending.current.has(operation.id)) return;
-    const current: DeletionMutation = { operation, phase: retried ? 'retry' : 'writing', retried };
+  function startDeletion(operation: RecipeDeletionOperation, retried: boolean, validate: boolean, finish: () => void) {
+    if (!queueReady() || mutation.current) return false;
+    const current: DeletionMutation = {
+      operation: { ...operation }, phase: validate ? 'validate' : 'writing', retried, finish,
+    };
     mutation.current = current;
-    registerGuard(() => true);
-    if (retried) {
+    registerGuard(operationGuard);
+    if (validate) {
       setOperationState('reading');
       void read(true);
     } else {
       void writeDeletion(current);
+    }
+    return true;
+  }
+
+  function startDirect(operation: RecipeDeletionOperation, retried: boolean) {
+    if (!queueReady() || mutation.current) return;
+    const finish = acquire();
+    if (finish && !startDeletion(operation, retried, retried, finish)) finish();
+  }
+
+  function resumeFromNotice(operation: RecipeDeletionOperation, retried: boolean) {
+    if (Platform.OS === 'android') {
+      enqueueDeletion(operation, retried, (next, isRetry, finish) => startDeletion(next, isRetry, true, finish));
+    } else {
+      startDirect(operation, retried);
     }
   }
 
@@ -175,54 +214,44 @@ function RecipeList({ userId }: { userId: string }) {
     const current = mutation.current;
     if (!completedRead || !current || !canInteract() || current.operation !== completedRead.operation ||
         current.phase === 'writing') return;
-    const { operation, canOfferRestore, canRetry } = completedRead;
-    if (current.phase === 'retry' && canRetry) {
+    const { operation, canRetry } = completedRead;
+    if (current.phase === 'validate' && canRetry) {
       void writeDeletion(current);
       return;
     }
-    finishMutation();
-    if (current.phase === 'failure') {
-      notify(operation.kind === 'delete' ? '刪除失敗' : '復原失敗', !current.retried && canRetry ? {
-        label: '重試',
-        onPress: () => { void changeDeletion(operation, true); },
-      } : undefined);
-    } else if (current.phase === 'success' && canOfferRestore) {
-      notify('已刪除配方', {
-        label: '復原',
-        cancelLabel: '確定',
-        onPress: () => {
-          void changeDeletion({ ...operation, key: `restore:${operation.key}`, kind: 'restore', revision: operation.revision + 1 });
-        },
-      });
+    finishMutation(current);
+    if (current.phase === 'failure' || current.phase === 'success') {
+      publishRecipeDeletionNotice(notify, operation, current.phase, completedRead, current.retried, resumeFromNotice);
     }
   });
 
   function confirmDelete(recipe: RecipeIndexEntry) {
-    if (!active.current || mutation.current || !canInteract() || pending.current.has(recipe.id)) return;
-    pending.current.add(recipe.id);
-    let answered = false;
+    if (!queueReady() || mutation.current) return;
+    const release = acquire();
+    if (!release) return;
+    confirmingDelete.current = release;
     const finish = () => {
-      if (answered) return false;
-      answered = true;
-      pending.current.delete(recipe.id);
+      if (confirmingDelete.current !== release) return false;
+      confirmingDelete.current = undefined;
       return active.current;
     };
     showAlert('確定刪除這個配方？', undefined, [
-      { text: '取消', style: 'cancel', onPress: finish },
+      { text: '取消', style: 'cancel', onPress: () => { if (finish()) release(); } },
       { text: '刪除', style: 'destructive', onPress: () => {
-        if (!finish() || mutation.current || !canInteract()) return;
-        void changeDeletion({
+        if (!finish()) return;
+        if (!startDeletion({
           id: recipe.id,
           key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
           kind: 'delete',
           revision: recipe.deletionRevision ?? 0,
-        });
+        }, false, false, release)) release();
       } },
-    ], Platform.OS === 'android' ? { cancelable: true, onDismiss: finish } : undefined);
+    ], Platform.OS === 'android' ? { cancelable: true, onDismiss: () => { if (finish()) release(); } } : undefined);
   }
 
   if (status === 'failed') return <RecipeErrorScreen retrying={false} onRetry={() => void read()} />;
 
+  const canUseList = operationState === 'idle' && !backgroundLocked;
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.page}>
       <NavigationBar
@@ -230,7 +259,7 @@ function RecipeList({ userId }: { userId: string }) {
         rightIcon="plus"
         rightIconAccessibilityLabel="新增配方"
         scrollY={scrolled ? 1 : 0}
-        rightIconDisabled={status !== 'ready' || copyHandoff || operationState !== 'idle'}
+        rightIconDisabled={status !== 'ready' || copyHandoff || !canUseList}
         onRightIconPress={() => { if (!copyHandoff && !mutation.current && canInteract()) router.push('/recipes/add'); }}
       />
       {operationState === 'confirm' ? (
@@ -248,17 +277,17 @@ function RecipeList({ userId }: { userId: string }) {
         <Image source={require('../../../../assets/images/recipes/empty.png')} style={styles.empty} contentFit="contain" />
       ) : (
         <ScrollView
-          scrollEnabled={operationState === 'idle'}
-          pointerEvents={operationState === 'idle' ? 'auto' : 'none'}
+          scrollEnabled={canUseList}
+          pointerEvents={canUseList ? 'auto' : 'none'}
           contentContainerStyle={styles.list}
           onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
           scrollEventThrottle={16}>
           <ListGroup items={recipes.map((recipe) => ({
             id: recipe.id,
             label: recipe.name,
-            onDelete: operationState === 'idle' ? () => confirmDelete(recipe) : undefined,
+            onDelete: canUseList ? () => confirmDelete(recipe) : undefined,
             rightIcon: 'chevron-right',
-            onPress: operationState === 'idle' ? () => { if (!mutation.current && canInteract()) router.push({ pathname: '/recipes/[id]', params: { id: recipe.id } }); } : undefined,
+            onPress: canUseList ? () => { if (!mutation.current && canInteract()) router.push({ pathname: '/recipes/[id]', params: { id: recipe.id } }); } : undefined,
           }))} />
         </ScrollView>
       )}

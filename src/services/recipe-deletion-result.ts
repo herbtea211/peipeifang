@@ -1,6 +1,26 @@
 import { attemptRecipeDeletion, readRecipeDeletionEvidence, type RecipeDeletionAttempt } from '@/services/mock-recipes';
+import type { NotifyRecipe } from '@/hooks/recipe-notice-context';
 import type { RecipeDeletionOperation } from '@/types/recipe';
 import { waitForApi } from '@/utils/api-wait';
+
+export function publishRecipeDeletionNotice(
+  notify: NotifyRecipe, operation: RecipeDeletionOperation, phase: 'success' | 'failure',
+  { canOfferRestore, canRetry }: { canOfferRestore: boolean; canRetry: boolean },
+  retried: boolean, resume: (operation: RecipeDeletionOperation, retried: boolean) => void,
+) {
+  if (phase === 'failure') {
+    notify(operation.kind === 'delete' ? '刪除失敗' : '復原失敗', !retried && canRetry ? {
+      label: '重試',
+      onPress: () => resume(operation, true),
+    } : undefined);
+  } else if (canOfferRestore) {
+    notify('已刪除配方', {
+      label: '復原',
+      cancelLabel: '確定',
+      onPress: () => resume({ ...operation, key: `restore:${operation.key}`, kind: 'restore', revision: operation.revision + 1 }, false),
+    });
+  }
+}
 
 type DeletionResult =
   | { status: 'confirmed-success'; operation: RecipeDeletionOperation; deletionRevision: number }

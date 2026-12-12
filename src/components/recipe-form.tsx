@@ -1,4 +1,4 @@
-import { router, useFocusEffect, useNavigation, usePreventRemove, type NativeStackNavigationProp } from 'expo-router';
+import { router, useFocusEffect, useNavigation, usePreventRemove, useRoute, type NativeStackNavigationProp } from 'expo-router';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
+import { RecipeDetailHandoffContext } from '@/hooks/recipe-detail-handoff';
+import { RecipeOperationContext } from '@/hooks/recipe-operation-context';
 import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
 import { useOpenBottomSheet } from '@/hooks/use-bottom-sheet';
@@ -26,7 +28,7 @@ type WriteResult = { status: 'saved'; id: string } | { status: 'deleted' } | { s
 
 const unknownTitle = '尚未確認操作結果';
 const confirmLabel = '重新確認結果';
-const emptyDraft: RecipeDraft = { name: '', quantity: '1', unit: '份', ingredients: [] };
+const emptyDraft: RecipeDraft = { name: '', quantity: '', unit: '份', ingredients: [] };
 
 function newId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -71,18 +73,22 @@ function confirmSaveAs() {
 
 export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe }) {
   const recipeId = recipe?.id;
+  const { key } = useRoute();
   const navigation = useNavigation<NativeStackNavigationProp<{
     index: undefined; '[id]/index': { id: string };
   }>>();
   const openSheet = useOpenBottomSheet();
   const { setCopyDestination } = useContext(RecipeEditSnapshot);
   const notify = useContext(RecipeNoticeContext);
+  const { acknowledgedDeletionRoute, acquire, backgroundLocked, isBackgroundLocked } = useContext(RecipeOperationContext);
+  const { begin } = useContext(RecipeDetailHandoffContext);
   const registerTabGuard = useContext(RecipeTabGuardContext);
   const mounted = useRef(true);
   const confirmWrite = useRef<(() => void) | null>(null);
   const retryRead = useRef<(() => void) | null>(null);
   const cancelWait = useRef<(() => void) | null>(null);
   const pending = useRef(false);
+  const lease = useRef<(() => void) | undefined>(undefined);
   const confirmingLeave = useRef(false);
   const sheetClose = useRef<(() => void) | null>(null);
   const operation = useRef<{ key: string; fingerprint: string; approvedName?: string; copy?: { key: string; approvedName?: string } } | null>(null);
@@ -116,42 +122,49 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
       retryRead.current = null;
       if (sheetClose.current) openSheet(null);
       sheetClose.current = null;
+      lease.current?.();
+      lease.current = undefined;
     };
   }, [openSheet]);
 
   const guardLeave = useCallback((proceed: () => void) => {
-    if (pending.current || confirmingLeave.current || failed) return true;
+    if (pending.current || isBackgroundLocked() || confirmingLeave.current || failed) return true;
     if (sheetClose.current) {
       sheetClose.current();
       return true;
     }
     if (!dirty) return false;
     confirmingLeave.current = true;
-    showAlert('捨棄配方變更？', undefined, [
-      { text: '取消', style: 'cancel', onPress: () => { confirmingLeave.current = false; } },
-      { text: '捨棄', style: 'destructive', onPress: () => {
+    const useAddPrompt = !recipeId && Platform.OS !== 'web';
+    const message = useAddPrompt
+      ? '現在返回將捨棄正在編輯的配方內容，您確定要返回嗎？'
+      : '捨棄配方變更？';
+    showAlert(message, undefined, [
+      { text: useAddPrompt ? '繼續編輯' : '取消', style: 'cancel', onPress: () => { confirmingLeave.current = false; } },
+      { text: useAddPrompt ? '返回' : '捨棄', style: 'destructive', onPress: () => {
         confirmingLeave.current = false;
         setDeparting(true);
         proceed();
       } },
     ]);
     return true;
-  }, [dirty, failed]);
+  }, [dirty, failed, isBackgroundLocked, recipeId]);
 
   const disablePrevention = usePreventRemove(
-    !departing && (dirty || saving || sheetOpen || failed),
+    acknowledgedDeletionRoute !== key && !departing && (dirty || saving || backgroundLocked || sheetOpen || failed),
     ({ repeat }) => {
       if (!guardLeave(repeat)) repeat();
     },
   );
 
   useFocusEffect(useCallback(() => {
-    registerTabGuard((next) => guardLeave(() => {
+    const guard = (next: () => void) => guardLeave(() => {
       disablePrevention();
       returnToRecipe();
       next();
-    }));
-    return () => registerTabGuard(null);
+    });
+    registerTabGuard(guard);
+    return () => registerTabGuard(guard, 'release');
   }, [disablePrevention, guardLeave, registerTabGuard, returnToRecipe]));
 
   useEffect(() => {
@@ -162,7 +175,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   }, [destinationReadFailed, failed, navigation]);
 
   function ingredientSheet(existing?: IngredientDraft) {
-    if (pending.current || sheetClose.current) return;
+    if (pending.current || isBackgroundLocked() || sheetClose.current) return;
     Keyboard.dismiss();
     const close = () => {
       sheetClose.current = null;
@@ -173,8 +186,9 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
     setSheetOpen(true);
     openSheet(
       <RecipeIngredientSheet
-        initial={existing ?? { id: newId(), name: '', quantity: '1', unit: 'g' }}
+        initial={existing ?? { id: newId(), name: '', quantity: '', unit: 'g' }}
         editing={!!existing}
+        addingRecipe={!recipeId}
         close={close}
         registerClose={(request) => { sheetClose.current = request; }}
         confirm={(ingredient) => {
@@ -312,6 +326,9 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
 
   async function save() {
     if (pending.current || confirmingLeave.current || dragging || sheetClose.current || !valid || (recipeId && !dirty)) return;
+    const finish = acquire();
+    if (!finish) return;
+    lease.current = finish;
     pending.current = true;
     setSaving(true);
     Keyboard.dismiss();
@@ -386,6 +403,9 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
       const destination = await readDestination(copiedId ?? recipeId);
       if (!mounted.current || !destination) return;
       setDeparting(true);
+      const targetId = destination === 'invalid' ? undefined : copiedId ?? recipeId;
+      begin(targetId ? { name: '[id]/index', id: targetId } : { name: 'index' }, finish);
+      lease.current = undefined;
       handedOff = true;
       disablePrevention();
       if (destination === 'invalid') {
@@ -420,12 +440,14 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
       if (!handedOff) {
         pending.current = false;
         if (mounted.current) setSaving(false);
+        finish();
+        if (lease.current === finish) lease.current = undefined;
       }
     }
   }
 
   function moveIngredient(from: number, to: number) {
-    if (from === to || pending.current) return;
+    if (from === to || pending.current || isBackgroundLocked()) return;
     setDraft((current) => {
       const ingredients = [...current.ingredients];
       const [item] = ingredients.splice(from, 1);
@@ -438,15 +460,16 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   if (destinationReadFailed) return <RecipeErrorScreen retrying={retryingDestination} onRetry={() => retryRead.current?.()} />;
   if (failed) return <RecipeErrorScreen retrying={false} onRetry={() => setFailed(false)} />;
 
+  const locked = saving || backgroundLocked;
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.page}>
       <NavigationBar
         title={recipeId ? '編輯' : '新增配方'}
         leftIcon={recipeId ? 'x' : 'chevron-left'}
         leftIconAccessibilityLabel="返回配方"
-        leftIconDisabled={saving}
+        leftIconDisabled={locked}
         onLeftIconPress={() => {
-          if (pending.current) return;
+          if (pending.current || isBackgroundLocked()) return;
           if (recipeId) {
             if (!guardLeave(() => { disablePrevention(); returnToRecipe(); })) returnToRecipe();
           } else if (router.canGoBack()) router.back();
@@ -454,7 +477,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         }}
         rightIcon="check"
         rightIconAccessibilityLabel="儲存配方"
-        rightIconDisabled={saving || dragging || !valid || (!!recipeId && !dirty)}
+        rightIconDisabled={locked || dragging || !valid || (!!recipeId && !dirty)}
         rightLoading={saving}
         rightAction={confirmAvailable ? (
           <Button label={confirmLabel} level="secondary" showRightIcon={false} onPress={() => confirmWrite.current?.()} />
@@ -462,22 +485,24 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         onRightIconPress={() => void save()}
       />
       <ScrollView
-        scrollEnabled={!dragging && !saving}
+        scrollEnabled={!dragging && !locked}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}>
-        <RecipeFields fields={draft} originalName={recipe?.name} disabled={saving} onChange={(fields) => {
-          if (!pending.current) setDraft((current) => ({ ...current, ...fields }));
+        <RecipeFields fields={draft} originalName={recipe?.name} addingRecipe={!recipeId}
+          disabled={locked} onChange={(fields) => {
+          if (!pending.current && !isBackgroundLocked()) setDraft((current) => ({ ...current, ...fields }));
         }} />
         <View style={styles.add}>
-          <Button label="新增材料" disabled={saving || dragging} onPress={() => ingredientSheet()} />
+          <Button label="新增材料" disabled={locked || dragging} onPress={() => ingredientSheet()} />
         </View>
         <RecipeIngredientList
           items={draft.ingredients}
-          disabled={saving}
+          addingRecipe={!recipeId}
+          disabled={locked}
           onDragging={setDragging}
           onEdit={(item) => ingredientSheet(item)}
           onDelete={(id) => {
-            if (!pending.current) setDraft((current) => ({
+            if (!pending.current && !isBackgroundLocked()) setDraft((current) => ({
               ...current, ingredients: current.ingredients.filter((item) => item.id !== id),
             }));
           }}

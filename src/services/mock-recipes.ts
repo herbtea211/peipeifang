@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Recipe, RecipeDeletionOperation, RecipeDraft, RecipeIndexEntry, RecipeReadResult, RecipeResultEvidence, RecipeResultOperation, RecipeSnapshot } from '@/types/recipe';
+import type { Recipe, RecipeDeletionOperation, RecipeDraft, RecipeIndexEntry, RecipeQuantityOperation, RecipeReadResult, RecipeResultEvidence, RecipeResultOperation, RecipeSnapshot } from '@/types/recipe';
 
 import { isRecipeUnit, parseRecipeQuantity, validRecipeDraft } from '@/utils/recipe-validation';
 
@@ -57,6 +57,11 @@ export async function readRecipeResult(userId: string, operation: RecipeResultOp
       }
       break;
     }
+    case 'quantity':
+      if (isQuantityOperation(userId, operation) && hasQuantityReceipt(snapshot, userId, operation)) {
+        return { status: 'confirmed-success', kind: 'quantity', recipeId: operation.id };
+      }
+      break;
     case 'delete':
     case 'restore': {
       const records = snapshot.completedDeletions;
@@ -297,6 +302,101 @@ export function updateLatestQuantity(
     } finally {
       if (isCurrent()) quantityUpdates.delete(key);
     }
+  });
+}
+
+let quantityOperationSequence = 0;
+
+export function createRecipeQuantityOperation(
+  id: string, unit: string, quantity: number, revision: number,
+): RecipeQuantityOperation {
+  const key = `quantity:${Date.now().toString(36)}:${Math.random().toString(36).slice(2)}:${++quantityOperationSequence}`;
+  return { kind: 'quantity', id, key, unit, quantity, revision };
+}
+
+function isQuantityOperation(userId: string, operation: RecipeQuantityOperation) {
+  return !!userId && typeof operation.id === 'string' && !!operation.id &&
+    typeof operation.key === 'string' && !!operation.key &&
+    isRecipeUnit(operation.unit) && isStoredQuantity(operation.quantity) &&
+    Number.isSafeInteger(operation.revision) && operation.revision >= 0;
+}
+
+function hasQuantityReceipt(snapshot: RecipeSnapshot, userId: string, operation: RecipeQuantityOperation) {
+  const records = snapshot.completedQuantities;
+  if (!quantityLedgerIsReadable(records) || !records || !Object.hasOwn(records, operation.key)) return false;
+  const receipt = records[operation.key];
+  if (receipt?.id !== operation.id || receipt.unit !== operation.unit ||
+      receipt.revision !== operation.revision || receipt.quantity !== operation.quantity) return false;
+
+  const owners = snapshot.recipes.filter((entry) => entry.id === operation.id && entry.userId === userId);
+  const [recipe] = owners;
+  if (owners.length !== 1 || !recipe || !isCompleteRecipe(recipe)) return false;
+  const revision = recipe.quantityRevision ?? 0;
+  return revision > operation.revision ||
+    (revision === operation.revision && recipe.unit === operation.unit && recipe.deletedAt === null);
+}
+
+function quantityLedgerIsReadable(records: RecipeSnapshot['completedQuantities']) {
+  return records === undefined || (!!records && typeof records === 'object' && !Array.isArray(records));
+}
+
+function quantityLedgerCanProveAbsence(records: RecipeSnapshot['completedQuantities']) {
+  return quantityLedgerIsReadable(records) && Object.entries(records ?? {}).every(([key, receipt]) =>
+    !!key && !!receipt && typeof receipt.id === 'string' && !!receipt.id &&
+    isRecipeUnit(receipt.unit) && isStoredQuantity(receipt.quantity) &&
+    Number.isSafeInteger(receipt.revision) && receipt.revision >= 0);
+}
+
+export async function readRecipeQuantityEvidence(userId: string, operation: RecipeQuantityOperation) {
+  if (!userId || typeof operation.key !== 'string' || !operation.key) return 'unknown' as const;
+  const snapshot = await readSnapshot(userId);
+  const records = snapshot.completedQuantities;
+  if (!quantityLedgerIsReadable(records)) return 'unknown' as const;
+  // Absence is usable only after a verified pre-write refusal for this exact invocation.
+  if (!records || !Object.hasOwn(records, operation.key)) {
+    return quantityLedgerCanProveAbsence(records) ? 'absent' as const : 'unknown' as const;
+  }
+  return isQuantityOperation(userId, operation) && hasQuantityReceipt(snapshot, userId, operation)
+    ? 'confirmed-success' as const : 'unknown' as const;
+}
+
+export function attemptRecipeQuantity(userId: string, input: RecipeQuantityOperation, onPersistenceStart?: () => void) {
+  const operation = { ...input };
+  const { id, key, unit, revision, quantity } = operation;
+  return serializeWrite(userId, async () => {
+    if (!userId || typeof key !== 'string' || !key) {
+      throw new RecipeWriteNotStartedError('Invalid quantity operation');
+    }
+    const snapshot = await readSnapshot(userId);
+    const completed = snapshot.completedQuantities;
+    if (!quantityLedgerIsReadable(completed)) throw new Error('Invalid quantity receipt ledger');
+    if (completed && Object.hasOwn(completed, key)) {
+      if (!isQuantityOperation(userId, operation) || !hasQuantityReceipt(snapshot, userId, operation)) {
+        throw new Error('Invalid quantity replay');
+      }
+      // The receipt proves historical success. Read current data before using it.
+      return { status: 'replayed' as const };
+    }
+
+    if (!isQuantityOperation(userId, operation)) return { status: 'not-started' as const };
+    const result = readComplete(snapshot, userId, id);
+    if (result.status !== 'found' || result.recipe.unit !== unit || (result.recipe.quantityRevision ?? 0) !== revision) {
+      return { status: 'not-started' as const };
+    }
+
+    const next: RecipeSnapshot = {
+      ...snapshot,
+      recipes: snapshot.recipes.map((entry) => entry === result.recipe ? { ...result.recipe, latestQuantity: quantity } : entry),
+      completedQuantities: { ...completed, [key]: { id, unit, revision, quantity } },
+    };
+    // TODO: Persist the owner's quantity and operation receipt in one production transaction.
+    const pending = AsyncStorage.setItem(storageKey(userId), JSON.stringify(next));
+    try {
+      onPersistenceStart?.();
+    } finally {
+      await pending;
+    }
+    return { status: 'saved' as const };
   });
 }
 

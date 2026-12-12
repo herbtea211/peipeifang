@@ -38,7 +38,7 @@
 - 復原：保留 ID、createdAt、材料、排序、關聯，回原排序位置；名稱衝突自動加可用編號，不確認。失敗維持刪除狀態，第一次提供重試，第二次僅通知。
 
 ## 04｜Add
-- 初始：名稱空白、製成數量 1、單位份、材料空、儲存 Disabled。
+- 初始：名稱與製成數量空白、單位份、材料空、儲存 Disabled。製成數量必填。
 - 重用 NavigationBar、Input、Menu、新增材料 Button、ListItem、儲存 Icon。
 - 儲存條件：名稱非空白、數量與單位有效、至少一筆材料且全部有效、未儲存中。
 - 點擊儲存 → Loading → 名稱重複檢查／必要確認 → 原子性儲存配方及材料 → Index 更新；不額外成功通知。
@@ -66,7 +66,7 @@
 - 儲存發現配方已被其他裝置刪除：停止更新、保留 Draft，Alert 建議文字「此配方已被刪除，是否另存為新配方？」取消停留 Edit、可再編輯／儲存、不修改 DB。確認沿用 Add 驗證與重名規則，新配方 ID、新材料 ID、新建立時間、latestQuantity = originalQuantity，舊配方維持 Soft Delete；成功進入新 Detail，移除舊 Detail／Edit stack。
 
 ## 07｜Ingredient Bottom Sheet
-- 每次新增開啟：名稱空白、數量 1、單位 g、確認 Disabled；有效才啟用。確認建立獨立 ID、附加至清單底部、關閉 Sheet、更新 Draft，不單獨呼叫 API。
+- 在新增或編輯配方中，每次開啟新增材料 Sheet 時，名稱與數量空白、單位 g、確認 Disabled。數量必填，欄位有效才啟用確認。確認建立獨立 ID、附加至清單底部、關閉 Sheet、更新 Draft，不單獨呼叫 API。
 - 編輯重用 Sheet，帶入原資料，同驗證，確認保留 ID／排序位置。
 - 允許同名材料，各自獨立 ID，不合併、不提示；採購彙整延後。
 - 關閉 Sheet：無變更直接關閉，有變更確認，取消保留、確認捨棄，恢復初始即 clean。
@@ -432,11 +432,25 @@ Web 的 `window.confirm()` 回傳 `false` 後，Index 顯示既有 Button「重�
 ##### P25-D-1｜Web Index 固定備援區（Approved，方案 B）
 Confirm 回傳 false 或被瀏覽器抑制後，NavigationBar 下方固定區域顯示既有文字 Button「重新確認結果」，沿用 Typography 與 Design Tokens。按鈕不隨清單捲動，空清單亦可用，不替換右側新增圖示。僅重新開啟 Confirm，其餘操作維持原鎖，終局及必要畫面更新完成後移除。原生維持 P25／P25-A。
 
+#### P25-F｜Detail 離開前儲存的結果處理（Approved，方案 A）
+
+- Android／iOS 進入 Unknown 時，每輪嘗試呈現一次原生 Alert，並在 NavigationBar 下方固定區域提供既有文字 Button「重新確認結果」。同輪由第一個有效入口開始確認，其餘回呼失效。
+- Web 使用 P25-B 的 `window.confirm()`。回傳 false、被抑制或無法呈現時保留原操作鎖，並在相同固定區域提供「重新確認結果」。按鈕只重新開啟 Confirm；回傳 true 才確認結果。
+- 原操作結果仍未知時沿用原鍵及原參數，只進行唯讀結果確認。確認期間顯示既有 Spinner。已取得可靠結果時優先使用，避免額外查詢。
+- 確認失敗且本輪自動重試用完，固定區域顯示既有文字 Button「重試」及「放棄儲存」。重試開啟新一輪；只有明確點擊「放棄儲存」才捨棄換算輸入並續行原導覽。
+- 固定區不隨內容捲動，以既有 Design Tokens 排版，保留 NavigationBar 的編輯圖示。來源鎖及導覽交接遵循 P10，失效焦點或 Session 的回呼不得續行。
+
+#### P25-G｜背景通知操作恢復（Approved，方案 B）
+
+- Android Snackbar 的復原／重試在非 Index 執行時，若結果未知或背景讀取失敗，使用全螢幕 Modal 覆蓋目前頁面，並保留原頁及草稿。
+- 結果未知時以「重新確認結果」唯讀查核原操作。讀取失敗時以「重試」重新執行失敗的同階段讀取。終局後的讀取重試不得重送寫入。
+- 處理等待顯示 Spinner，保留 Session、原操作、FIFO 與互動鎖，同輪只接受一次操作。成功完成必要確認後關閉 Modal，留在原頁及原草稿。同配方重試刪除的導覽例外依 P28-A。
+
 #### P30｜Native Unknown 頁內確認入口
 
 Android／iOS 的 Add、Edit、Save As、Delete、Restore 進入 Unknown 時，同時開放既有「重新確認結果」頁內入口及 P25／P25-A 原生 Alert。配方表單沿用 NavigationBar 右側位置；Index 沿用 NavigationBar 下方固定區域。Auth 入口另見 [Auth 規格](./AUTH_SPEC.md)。
 
-每輪只嘗試呈現一次原生 Alert。即使呈現拋出例外或原生未顯示，頁內入口仍可使用。Alert 與頁內按鈕互斥，第一個有效回呼開始確認、恢復 Spinner 並使其餘回呼失效。結果仍未知才開啟新一輪。保留原操作鎖、識別及證據，沿用 P23／P25-A 的續行規則。Web 維持 P25-B～E。
+每輪只嘗試呈現一次原生 Alert。即使呈現拋出例外或原生未顯示，頁內入口仍可使用。Alert 與頁內按鈕互斥，第一個有效回呼開始確認、恢復 Spinner 並使其餘回呼失效。結果仍未知才開啟新一輪。保留原操作鎖、識別及證據，沿用 P23／P25-A 的續行規則。Web 維持 P25-B～F。
 
 ### P26｜終局證據衝突
 原 Promise 與同一操作的可靠終局證據若真正衝突，維持 Unknown 與原操作鎖，不採用任一結果、不重送寫入。Mock 階段不新增權威終局紀錄或衝突處理 UI。App 重啟依 P18；正式 Supabase 階段再評估權威紀錄與恢復機制。
@@ -446,6 +460,11 @@ Android／iOS 的 Add、Edit、Save As、Delete、Restore 進入 Unknown 時，�
 
 ### P28｜過期刪除週期安靜更新（Approved，方案 A）
 歷史成功與目前資料有效性分開判定。原刪除週期已失效時，依 P23 重讀目前資料，不顯示過期成功通知或 Undo；畫面更新後才解鎖。目前仍在原週期，沿用既有通知及 Undo。R07-4 的通知佇列與跨頁操作遵循同一規則。
+
+#### P28-A｜重試刪除目前開啟的配方（Approved）
+- 先前通知的刪除重試依 FIFO 入列。既有讀寫、原料 Sheet 與導覽交接完成後，即使同一配方仍開在 Detail 或 Edit，也在同 Session 重驗刪除週期並執行。
+- 確認刪除成功且目前仍在同一配方頁與原刪除週期時，以全螢幕提示提供單一「確認」動作。確認前保持原頁鎖定；確認後重驗週期，再離開原頁回配方清單。這次導覽不詢問是否捨棄原頁草稿，也不另送換算寫入。清單資料就緒後，以唯讀查核再次確認復原資格；週期已失效或無法確認時不顯示復原通知。
+- 第二次刪除確認失敗，只通知一次「第二次刪除失敗」，無重試動作，保留原頁與草稿。Unknown 維持原操作識別，依 P25-G 唯讀確認。已過期的歷史成功不顯示刪除提示。
 
 ## 16｜Deferred Items / Pending Decisions
 正式 API：Supabase Schema、PostgreSQL Transaction、RLS、正式 Idempotency、跨裝置並行重名及寫入順序、未知儲存結果確認、永久清理政策、Timeout 實測、啟動失敗觸發。

@@ -1,23 +1,73 @@
-import { router, useLocalSearchParams, useNavigation, useRoute } from 'expo-router';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams, useNavigation, usePreventRemove, useRoute,
+  type NavigationAction, type NavigationState } from 'expo-router';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RecipeErrorScreen } from '@/components/recipe-error-screen';
 import { RecipeSkeleton } from '@/components/recipe-skeleton';
 import { ThemedText } from '@/components/themed-text';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
+import { formatRecipeYieldUnit } from '@/constants/recipe-units';
 import { LayoutSpacing, LightColors, MaxContentWidth, Typography } from '@/constants/theme';
-import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
+import { RecipeDetailHandoffContext, useRecipeDetailDestination, type RecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
+import { RecipeOperationContext } from '@/hooks/recipe-operation-context';
+import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
 import { useAuth } from '@/hooks/use-auth';
 import { useRecipePageRead } from '@/hooks/use-recipe-page-read';
-import { getRecipe, updateLatestQuantity } from '@/services/mock-recipes';
+import { createRecipeQuantityOperation, getRecipe } from '@/services/mock-recipes';
+import { resolveRecipeQuantityDeparture, type RecipeQuantityDepartureResult } from '@/services/recipe-quantity-result';
 import type { Recipe, RecipeReadResult } from '@/types/recipe';
+import { showNativeResultConfirmation } from '@/utils/alert';
 import { formatConvertedQuantity } from '@/utils/recipe-conversion';
 import { parseRecipeQuantity } from '@/utils/recipe-validation';
+
+const recipeIndex = { name: 'index' };
+const purchaseTab = { name: 'purchase' };
+const confirmLabel = '重新確認結果';
+
+type DepartureActions =
+  | { kind: 'confirm'; confirm: () => void; close: () => void }
+  | { kind: 'retry-or-discard'; retry: () => void; discard: () => void };
+
+type DeparturePhase = { kind: 'idle' | 'writing' | 'departing' } | DepartureActions;
+
+type RouteTarget = { name: string; params?: object; state?: { index?: number; routes: readonly RouteTarget[] } };
+
+function focusedDestination(route: RouteTarget | undefined): RecipeDetailDestination | undefined {
+  if (!route) return;
+  const child = route.state?.routes[route.state.index ?? route.state.routes.length - 1];
+  if (child) return focusedDestination(child);
+  const { name, params } = route;
+  const id = params && 'id' in params && typeof params.id === 'string' ? params.id : undefined;
+  return { name, id };
+}
+
+function removalDestination(state: NavigationState | undefined, action: NavigationAction) {
+  const payload = action.payload;
+  switch (action.type) {
+    case 'GO_BACK':
+      return state && focusedDestination(state.routes[state.index - 1]);
+    case 'POP':
+      return state && payload && 'count' in payload && typeof payload.count === 'number'
+        ? focusedDestination(state.routes[Math.max(0, state.index - payload.count)]) : undefined;
+    case 'POP_TO_TOP':
+      return focusedDestination(state?.routes[0]);
+    case 'RESET': {
+      const reset = action.payload as RouteTarget['state'];
+      return reset?.routes && focusedDestination(reset.routes[reset.index ?? reset.routes.length - 1]);
+    }
+    case 'POP_TO':
+    case 'REPLACE':
+    case 'NAVIGATE':
+      return payload && 'name' in payload && typeof payload.name === 'string'
+        ? focusedDestination(payload as RouteTarget) : undefined;
+  }
+}
 
 export default function RecipeDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -27,9 +77,12 @@ export default function RecipeDetail() {
 
 function Detail({ userId, id }: { userId: string; id: string }) {
   const navigation = useNavigation();
-  const route = useRoute();
+  const focused = useIsFocused();
+  const { key } = useRoute();
   const notify = useContext(RecipeNoticeContext);
-  const { setSnapshot } = useContext(RecipeEditSnapshot);
+  const registerGuard = useContext(RecipeTabGuardContext);
+  const { begin, retarget } = useContext(RecipeDetailHandoffContext);
+  const { acknowledgedDeletionRoute, acquire, backgroundLocked } = useContext(RecipeOperationContext);
   const current = useRef<{ recipe: Recipe | null; input: string; baseline: number | null }>({
     recipe: null, input: '', baseline: null,
   });
@@ -37,6 +90,21 @@ function Detail({ userId, id }: { userId: string; id: string }) {
   const [input, setInput] = useState('');
   const [invalidMessage, setInvalidMessage] = useState<string>();
   const [scrolled, setScrolled] = useState(false);
+  const [phase, setPhase] = useState<DeparturePhase>({ kind: 'idle' });
+  const leaving = useRef<symbol | null>(null);
+  const lease = useRef<(() => void) | undefined>(undefined);
+  const pending = useRef<DepartureActions | null>(null);
+  const operationGuard = useCallback(() => true, []);
+  const invalidateDeparture = useCallback(() => {
+    leaving.current = null;
+    if (pending.current?.kind === 'confirm') pending.current.close();
+    pending.current = null;
+    registerGuard(operationGuard, 'release-read');
+    lease.current?.();
+    lease.current = undefined;
+  }, [operationGuard, registerGuard]);
+
+  useLayoutEffect(() => invalidateDeparture, [invalidateDeparture]);
 
   const goBack = useCallback(() => router.dismissTo('/recipes'), []);
 
@@ -49,74 +117,191 @@ function Detail({ userId, id }: { userId: string; id: string }) {
       setInvalidMessage(result.status === 'deleted' && wasLoaded ? '此配方已被刪除' : '無法開啟此配方');
       return;
     }
-    // Keep the existing pending-quantity semantics until R07-3 replaces blur writes.
-    const quantity = result.pendingQuantity ?? result.recipe.latestQuantity;
+    const quantity = result.recipe.latestQuantity;
     current.current = { recipe: result.recipe, input: String(quantity), baseline: quantity };
     setInput(String(quantity));
     setRecipe(result.recipe);
     setInvalidMessage(undefined);
   }, []);
   const { status, read, canInteract } = useRecipePageRead(load, accept);
+  useRecipeDetailDestination(() => !!recipe && canInteract());
   useEffect(() => {
     if (status !== 'ready' || !invalidMessage || !canInteract()) return;
+    retarget({ name: '[id]/index', id }, recipeIndex);
     goBack();
     notify(invalidMessage);
-  }, [canInteract, goBack, invalidMessage, notify, status]);
+  }, [canInteract, goBack, id, invalidMessage, notify, retarget, status]);
 
-  useEffect(() => {
-    let focused = false;
-    function focus() {
-      focused = true;
-    }
-    function blur() {
-      if (!focused) return;
-      focused = false;
-      const { recipe: latest, input: value, baseline } = current.current;
-      const quantity = parseRecipeQuantity(value);
-      if (!latest || quantity === null || quantity === baseline) return;
+  const requestLeave = useCallback((destination: RecipeDetailDestination | undefined, proceed: () => void) => {
+    if (leaving.current || !canInteract()) return;
+    const { recipe: latest, input: value, baseline } = current.current;
+    if (!latest || baseline === null) return;
+    const originalQuantity = baseline;
+    const quantity = parseRecipeQuantity(value);
+    const attempt = Symbol();
+    leaving.current = attempt;
 
-      current.current.baseline = quantity;
-      void updateLatestQuantity(userId, id, latest.unit, quantity, () => notify('單位換算未儲存'), latest.quantityRevision ?? 0);
+    function depart(saved: number) {
+      current.current.baseline = saved;
+      current.current.input = String(saved);
+      setInput(String(saved));
+      setPhase({ kind: 'departing' });
+      proceed();
     }
-    const clearFocus = navigation.addListener('focus', focus);
-    const clearBlur = navigation.addListener('blur', blur);
-    if (navigation.isFocused()) focus();
-    return () => {
-      clearFocus();
-      clearBlur();
-      // Native stack can remove the route immediately, without emitting blur.
-      // Check actual route removal, not just React cleanup or a changed dependency.
-      if (focused) {
-        const state = navigation.getState();
-        if (state && !state.routes.some(({ key }) => key === route.key)) blur();
+
+    if (quantity === null || quantity === baseline) {
+      depart(baseline);
+      return;
+    }
+
+    const finish = acquire();
+    if (!finish) {
+      leaving.current = null;
+      return;
+    }
+    lease.current = finish;
+    registerGuard(operationGuard, 'read');
+    setPhase({ kind: 'writing' });
+    Keyboard.dismiss();
+    const operation = createRecipeQuantityOperation(id, latest.unit, quantity, latest.quantityRevision ?? 0);
+    const isCurrent = () => leaving.current === attempt && navigation.isFocused();
+    const resolution = resolveRecipeQuantityDeparture(userId, operation, isCurrent);
+
+    function advance(actions: DepartureActions, next: typeof resolution.confirm) {
+      if (!isCurrent() || pending.current !== actions) return;
+      pending.current = null;
+      if (actions.kind === 'confirm') actions.close();
+      setPhase({ kind: 'writing' });
+      void next()?.then(handle);
+    }
+
+    function offerConfirmation() {
+      let closeNative: (() => void) | undefined;
+      let presenting = false;
+      const canConfirm = () => isCurrent() && pending.current === actions;
+      const confirm = () => advance(actions, resolution.confirm);
+      const actions: DepartureActions = {
+        kind: 'confirm',
+        close: () => closeNative?.(),
+        confirm: () => {
+          if (!canConfirm() || presenting) return;
+          if (Platform.OS !== 'web') {
+            confirm();
+            return;
+          }
+          presenting = true;
+          let accepted = false;
+          try {
+            accepted = window.confirm('尚未確認操作結果\n\n' + confirmLabel);
+          } catch {
+            // A host that suppresses Confirm still exposes the fixed confirmation button.
+          } finally {
+            presenting = false;
+          }
+          if (!canConfirm()) return;
+          if (accepted) confirm();
+          else setPhase(actions);
+        },
+      };
+      pending.current = actions;
+      if (Platform.OS === 'web') {
+        actions.confirm();
+      } else {
+        setPhase(actions);
+        closeNative = showNativeResultConfirmation(canConfirm, confirm);
       }
+    }
+
+    function handle(result: RecipeQuantityDepartureResult | undefined) {
+      if (!isCurrent() || !result) return;
+      if (result === 'unknown') {
+        offerConfirmation();
+      } else if (result === 'retry-or-discard') {
+        const actions: DepartureActions = {
+          kind: 'retry-or-discard',
+          retry: () => advance(actions, resolution.retry),
+          discard: () => {
+            if (!isCurrent() || pending.current !== actions) return;
+            pending.current = null;
+            handle(resolution.discard());
+          },
+        };
+        pending.current = actions;
+        setPhase(actions);
+      } else {
+        if (destination) {
+          begin(destination, finish);
+          lease.current = undefined;
+        }
+        registerGuard(operationGuard, 'release-read');
+        depart(result === 'saved' ? operation.quantity : originalQuantity);
+      }
+    }
+
+    void resolution.initial.then(handle);
+  }, [acquire, begin, canInteract, id, navigation, operationGuard, registerGuard, userId]);
+
+  const quantity = parseRecipeQuantity(input);
+  const dirty = recipe !== null && input !== String(recipe.latestQuantity);
+  const disablePrevention = usePreventRemove(
+    focused && acknowledgedDeletionRoute !== key && phase.kind !== 'departing' && (phase.kind !== 'idle' || dirty),
+    ({ data, repeat }) => requestLeave(removalDestination(navigation.getState(), data.action), repeat),
+  );
+
+  useFocusEffect(useCallback(() => {
+    setPhase({ kind: 'idle' });
+    return invalidateDeparture;
+  }, [invalidateDeparture]));
+  useFocusEffect(useCallback(() => {
+    const guard = (next: () => void) => {
+      if (current.current.recipe) {
+        requestLeave(purchaseTab, () => {
+          disablePrevention();
+          next();
+        });
+        return true;
+      }
+      return leaving.current !== null;
     };
-  }, [id, navigation, notify, route.key, userId]);
+    registerGuard(guard);
+    return () => registerGuard(guard, 'release');
+  }, [disablePrevention, registerGuard, requestLeave]));
 
   if (status === 'failed') return <RecipeErrorScreen retrying={false} onRetry={() => void read()} />;
 
   const shownRecipe = status === 'ready' ? recipe : null;
-  const quantity = parseRecipeQuantity(input);
+  const busy = phase.kind !== 'idle' || backgroundLocked;
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.page}>
       <NavigationBar
         title={shownRecipe?.name ?? '配方'}
         leftIcon="chevron-left"
         leftIconAccessibilityLabel="返回配方"
-        leftIconDisabled={!shownRecipe}
-        onLeftIconPress={() => { if (shownRecipe && canInteract()) goBack(); }}
+        leftIconDisabled={!shownRecipe || busy}
+        onLeftIconPress={() => requestLeave(recipeIndex, () => { disablePrevention(); goBack(); })}
         rightIcon="edit"
-        rightIconDisabled={!shownRecipe}
+        rightIconDisabled={!shownRecipe || busy}
         rightIconAccessibilityLabel="編輯配方"
-        onRightIconPress={() => {
-          if (!shownRecipe || !canInteract()) return;
-          setSnapshot(shownRecipe);
+        onRightIconPress={() => requestLeave({ name: '[id]/edit', id }, () => {
+          disablePrevention();
           router.push({ pathname: '/recipes/[id]/edit', params: { id } });
-        }}
+        })}
         scrollY={scrolled ? 1 : 0}
       />
+      {phase.kind === 'confirm' && (
+        <View style={styles.actions}>
+          <Button level="secondary" label={confirmLabel} showRightIcon={false} onPress={phase.confirm} />
+        </View>
+      )}
+      {phase.kind === 'retry-or-discard' && (
+        <View style={styles.actions}>
+          <Button level="secondary" label="重試" showRightIcon={false} onPress={phase.retry} />
+          <Button level="secondary" label="放棄儲存" showRightIcon={false} onPress={phase.discard} />
+        </View>
+      )}
       {shownRecipe ? (
         <ScrollView
+          scrollEnabled={!busy}
           keyboardShouldPersistTaps="handled"
           onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
           scrollEventThrottle={16}
@@ -125,6 +310,7 @@ function Detail({ userId, id }: { userId: string; id: string }) {
             <View style={styles.quantity}>
               <Input
                 value={input}
+                disabled={busy}
                 keyboardType="decimal-pad"
                 accessibilityLabel="製成數量"
                 rightIcon="x"
@@ -133,8 +319,9 @@ function Detail({ userId, id }: { userId: string; id: string }) {
                 onRightIconPress={() => changeQuantity('')}
               />
             </View>
-            <ThemedText style={Typography.title}>{shownRecipe.unit}</ThemedText>
+            <ThemedText style={Typography.title}>{formatRecipeYieldUnit(shownRecipe.unit)}</ThemedText>
           </View>
+          {phase.kind === 'writing' && <ActivityIndicator accessibilityLabel="儲存製成數量" color={LightColors.primary} />}
           <ListGroup items={shownRecipe.ingredients.map((item) => ({
             id: item.id,
             label: item.name,
@@ -150,7 +337,7 @@ function Detail({ userId, id }: { userId: string; id: string }) {
   );
 
   function changeQuantity(value: string) {
-    if (!canInteract()) return;
+    if (leaving.current || !canInteract()) return;
     current.current.input = value;
     setInput(value);
   }
@@ -160,6 +347,8 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: LightColors.background },
   content: { alignSelf: 'center', width: '100%', maxWidth: MaxContentWidth,
     padding: LayoutSpacing.lg, gap: LayoutSpacing.lg },
+  actions: { alignSelf: 'center', width: '100%', maxWidth: MaxContentWidth, flexDirection: 'row',
+    flexWrap: 'wrap', paddingHorizontal: LayoutSpacing.lg, gap: LayoutSpacing.sm },
   quantityRow: { flexDirection: 'row', alignItems: 'center', gap: LayoutSpacing.lg },
   quantity: { flex: 1, minWidth: 0 },
 });

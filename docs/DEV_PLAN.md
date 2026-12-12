@@ -101,8 +101,8 @@
 | R04 | Detail 與即時換算 | Completed |
 | R05 | Edit 與另存 | Completed |
 | R06 | 刪除、復原與平台通知 | Completed |
-| R07 | 全頁錯誤與資料一致性整合 | R07-1 Completed；R07-2 Completed；R07-3／R07-4 待開發；R07 尚未完成 |
-| R08 | 整合與跨平台回歸 | 待開發 |
+| R07 | 全頁錯誤與資料一致性整合 | R07-1、R07-2 Completed；R07-3 核心流程完成，保留 Web Forward 已知限制；R07-4 核心通過獨立軟體驗證，原生實機待驗 |
+| R08 | 整合與跨平台回歸 | 核心流程已通過獨立 Chromium 整合回歸，原生實機待驗 |
 
 R02～R06 各自驗證基礎錯誤處理與資料正確性。R07 集中驗證跨流程例外。每個任務單獨 Review，依指示提交，與 Codespaces／Expo Go 真機驗收並行。沿用既有 Light Mode Only。R02 已在現有 Recipes Tab 下建立 Recipes Stack，保留 `/recipes`、Auth Guard 與「採購」Tab。
 
@@ -115,13 +115,19 @@ R02～R06 各自驗證基礎錯誤處理與資料正確性。R07 集中驗證跨
 | R07-3 導覽攔截與離開前儲存 | P10、P11、P15、P20、P27 | 依賴 R07-1 就緒條件及 R07-2 結果分類；驗收單次續行、失敗選擇、無效輸入及 URL 一致，以及 Quantity 唯一操作識別、成功／失敗證據、寫入與收據同次保存、相同值契約、版本分工、Unknown 鎖及導覽交接。 |
 | R07-4 操作佇列與跨頁鎖定 | P13、P21、P22、P28 | 依賴前述操作完成與交接訊號；驗收 FIFO、Session 隔離、錯誤操作避免死鎖、Sheet 互動與 Android Snackbar。 |
 
+R07-3 保留 P20 的 Expo Router 已知限制。Chromium 同文件歷史仍保存目的頁時，Browser Forward 可能保留 Detail 路由而略過離開前儲存。Product Owner 已確認此情境待重驗，不阻擋核心流程結案或啟動 R07-4。同 URL 重新掛載原型未採用。
+
+R07-4 涵蓋 Index 與跨頁通知動作入列、FIFO、執行前重驗，以及 P25-G 的背景結果確認與讀取恢復。獨立 Chromium 回歸透過注入通知入口驗證 Sheet、寫入與目的頁就緒前等待、FIFO、重複動作與 Session 切換。
+
+R07-4 同配方重試刪除（P28-A）已通過獨立 Chromium 故障注入。涵蓋確認前保持原頁、確認後等清單就緒、第二次確定失敗保留草稿、原鍵唯讀確認、切換 Session 失效，以及目的頁讀取期間外部復原和發布前讀取失敗均略過通知。TypeScript、Android／iOS Expo export 通過。同版實機 Snackbar、返回手勢、焦點及讀屏列入 R08。
+
 R07-1 包含頁面讀取及 Index P23／F04 的確認讀取。寫入結果確認與 Auth Timeout 留在 R07-2，Detail 離開前儲存留在 R07-3，完整資料操作佇列留在 R07-4。R07-2 沿用已有設定，避免重複設定 Timeout 或建立不必要的共用架構。
 
-R07-2 Completed。Step 1～8 均為 Review Passed，共用架構已核准。Step 1 Shared API Logic 已通過 Review。Step 2 Shared Data Read 已通過 Review（F01 Accepted Risk，F02／F03 Resolved）。Step 3 Mock Result Evidence 已通過 Review（附 F01／F02 查核，F03 Accepted Risk）。Step 4 Recipe Form Review Passed，F01 Resolved、F02 依 P26 Accepted Risk、F03 Deferred Verification（R07-3 交接；R08 原生返回、手勢與精準時序）。Step 5 Delete／Restore Index Review Passed，F01～F03、F05～F06 Resolved；F04 依 P27 移至 R07-3。Android／iOS 待驗證。Step 6 Review Passed。Startup 已通過 Review；F01、F02、F04 維持 Resolved，F03 依 [P29](./AUTH_SPEC.md#p29session-儲存恢復) 為 Deferred。原生實機與跨 JS runtime 待驗證。Step 7 Review Passed（F01、F02 Resolved；Native Deferred Verification）。F01 依 P30 在 Native 進入 Unknown 時同步開放頁內確認與原生提示，每輪僅呈現一次。F02 參數傳遞及查詢時機維持原行為；Web 各備援入口沿用原規格。原生真機驗收列入 R08；Step 8 Review Passed（Node 故障注入、Chromium 整合與建置已驗證；原生真機仍留 R08）。其他操作的結果確認留在後續步驟。依序驗收單次 API 等待與讀取輪次、Mock 結果證據、表單與刪除／復原、Auth Startup／Login／Verification、P25 原生提示整合及故障注入回歸。平台差異或新增 UI 先確認。下一個任務為 R07-3，依賴 R07-1 就緒條件與 R07-2 結果分類，包含 P27 換算證據、離開前儲存及導覽交接。待最終提交版本確認並完成交接準備後，依指示開始。R07-4 接續通知意圖與完整跨頁鎖。
+R07-2 Completed。Step 1～8 均為 Review Passed，共用架構已核准。Step 1 Shared API Logic 已通過 Review。Step 2 Shared Data Read 已通過 Review（F01 Accepted Risk，F02／F03 Resolved）。Step 3 Mock Result Evidence 已通過 Review（附 F01／F02 查核，F03 Accepted Risk）。Step 4 Recipe Form Review Passed，F01 Resolved、F02 依 P26 Accepted Risk、F03 Deferred Verification（R07-3 交接；R08 原生返回、手勢與精準時序）。Step 5 Delete／Restore Index Review Passed，F01～F03、F05～F06 Resolved；F04 依 P27 移至 R07-3。Android／iOS 待驗證。Step 6 Review Passed。Startup 已通過 Review；F01、F02、F04 維持 Resolved，F03 依 [P29](./AUTH_SPEC.md#p29session-儲存恢復) 為 Deferred。原生實機與跨 JS runtime 待驗證。Step 7 Review Passed（F01、F02 Resolved；Native Deferred Verification）。F01 依 P30 在 Native 進入 Unknown 時同步開放頁內確認與原生提示，每輪僅呈現一次。F02 參數傳遞及查詢時機維持原行為；Web 各備援入口沿用原規格。原生真機驗收列入 R08；Step 8 Review Passed（Node 故障注入、Chromium 整合與建置已驗證；原生真機仍留 R08）。其他操作的結果確認留在後續步驟。依序驗收單次 API 等待與讀取輪次、Mock 結果證據、表單與刪除／復原、Auth Startup／Login／Verification、P25 原生提示整合及故障注入回歸。平台差異或新增 UI 先確認。R07-3 沿用 R07-1 就緒條件與 R07-2 結果分類，包含 P27 換算證據、離開前儲存及導覽交接。
 
 R07-1 已通過最終 Code Review，包含 F04／P23 修正及既有環境回歸。Chromium、Node 逆序注入、Expo Web Build 與 Android Metro Export 均通過。F01 已排除，F02 留待 R08，F03 由 R07-4 處理，F04 修正與 Review 通過，F05 為非阻斷性建議，F06 留待 R07-3 驗證。
 
-各階段獨立 Review，通過後才進入下一階段。四階段及共用驗收完成後才結案 R07。R08 維持待開發。
+各階段獨立 Review，通過後才進入下一階段。四階段及共用驗收完成後才結案 R07。R08 已先驗證可獨立執行的核心流程，原生實機驗收仍待執行。
 
 ##### Recipe Module Review 與 UI/UX Refinement
 

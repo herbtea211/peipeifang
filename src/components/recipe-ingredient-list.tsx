@@ -5,14 +5,16 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 
 import { getIconSymbol, Icon } from '@/components/ui/icon';
 import { ListItem } from '@/components/ui/list-item';
+import { formatAddRecipeUnit } from '@/constants/recipe-units';
 import { BorderRadius, LayoutSpacing, LightColors, Shadows } from '@/constants/theme';
 import type { IngredientDraft } from '@/types/recipe';
 
 type RowLayout = { y: number; height: number };
 
-export function RecipeIngredientList({ items, disabled, onEdit, onDelete, onMove, onDragging }: {
+export function RecipeIngredientList({ items, disabled, addingRecipe = false, onEdit, onDelete, onMove, onDragging }: {
   items: IngredientDraft[];
   disabled: boolean;
+  addingRecipe?: boolean;
   onEdit: (item: IngredientDraft) => void;
   onDelete: (id: string) => void;
   onMove: (from: number, to: number) => void;
@@ -55,6 +57,7 @@ export function RecipeIngredientList({ items, disabled, onEdit, onDelete, onMove
             <IngredientRow
               key={item.id}
               item={item}
+              unitLabel={addingRecipe ? formatAddRecipeUnit(item.unit) : item.unit}
               disabled={disabled}
               canReorder={items.length > 1}
               dragging={drag?.id === item.id}
@@ -94,9 +97,10 @@ export function RecipeIngredientList({ items, disabled, onEdit, onDelete, onMove
   );
 }
 
-function IngredientRow({ item, disabled, canReorder, dragging, divider, onLayout, onStart, onUpdate, onFinish,
+function IngredientRow({ item, unitLabel, disabled, canReorder, dragging, divider, onLayout, onStart, onUpdate, onFinish,
   onEdit, onDelete, onSwipeStart, onSwipeEnd, onMoveUp, onMoveDown }: {
   item: IngredientDraft;
+  unitLabel: string;
   disabled: boolean;
   canReorder: boolean;
   dragging: boolean;
@@ -144,7 +148,7 @@ function IngredientRow({ item, disabled, canReorder, dragging, divider, onLayout
       style={[motion, dragging && styles.lifted]}>
       <ListItem
         label={item.name}
-        detail={`${item.quantity} ${item.unit}`}
+        detail={`${item.quantity} ${unitLabel}`}
         rightIcon="edit"
         actionLabel={`編輯 ${item.name}`}
         onPress={disabled ? undefined : () => { if (!dragging && !active.current) onEdit(); }}

@@ -1,26 +1,40 @@
-import { Tabs } from 'expo-router';
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { router, Tabs, useNavigationContainerRef, usePathname } from 'expo-router';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { RecipeUpdateNotice } from '@/components/recipe-update-notice';
+import { RecipeBackgroundRecovery } from '@/components/recipe-background-recovery';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { LightColors, Typography } from '@/constants/theme';
+import { RecipeDetailHandoffContext, type RecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
 import { RecipeNoticeContext, type NotifyRecipe } from '@/hooks/recipe-notice-context';
+import { RecipeOperationContext, type StartIndexDeletion } from '@/hooks/recipe-operation-context';
+import { createRecipeOperationQueue } from '@/hooks/recipe-operation-queue';
+import { useBackgroundRecipeDeletion } from '@/hooks/use-background-recipe-deletion';
 import { useAuth } from '@/hooks/use-auth';
 import { RecipeTabGuardContext, type RecipeTabGuard } from '@/hooks/recipe-tab-guard';
-import { OpenBottomSheetContext, type BottomSheetOptions } from '@/hooks/use-bottom-sheet';
+import { BottomSheetContext, type BottomSheetOptions } from '@/hooks/use-bottom-sheet';
+import type { RecipeDeletionOperation } from '@/types/recipe';
 
 export default function MainTabsLayout() {
   const userId = useAuth().session?.user.id;
-  return userId ? <UserTabs key={userId} /> : null;
+  return userId ? <UserTabs key={userId} userId={userId} /> : null;
 }
 
-function UserTabs() {
+function UserTabs({ userId }: { userId: string }) {
+  const navigation = useNavigationContainerRef();
+  const getCurrentRoute = useCallback(() => navigation.getCurrentRoute() as
+    { key: string; name: string; params?: { id?: unknown } } | undefined, [navigation]);
+  const pathname = usePathname();
+  const [queue] = useState(createRecipeOperationQueue);
   const notice = useRef<NotifyRecipe>(null);
   const active = useRef(false);
   useLayoutEffect(() => {
     active.current = true;
-    return () => { active.current = false; };
-  }, []);
+    return () => {
+      active.current = false;
+      queue.clear();
+    };
+  }, [queue]);
   const notify = useCallback<NotifyRecipe>((message, action) => {
     if (!active.current) return;
     let used = false;
@@ -33,56 +47,129 @@ function UserTabs() {
       },
     });
   }, []);
+  const background = useBackgroundRecipeDeletion(userId, notify);
   const [sheet, setSheet] = useState<{ content: ReactNode; options?: BottomSheetOptions } | null>(null);
+  const sheetBlocked = useRef(false);
 
   const openSheet = useCallback((content: ReactNode, options?: BottomSheetOptions) => {
+    if (content !== null && background.isBackgroundLocked()) return;
+    if (content !== null) sheetBlocked.current = true;
     setSheet(content === null ? null : { content, options });
-  }, []);
+  }, [background.isBackgroundLocked]);
   const guard = useRef<RecipeTabGuard | null>(null);
   const readGuard = useRef<RecipeTabGuard | null>(null);
-  const registerGuard = useCallback((next: RecipeTabGuard | null, readLock?: 'read' | 'release-read') => {
+  const handoff = useRef<{ destination: RecipeDetailDestination; finish?: () => void } | null>(null);
+  const [deletionExit, setDeletionExit] = useState<{ key: string; finish: () => void } | null>(null);
+  const ready = useCallback(() => active.current && !sheetBlocked.current && !readGuard.current && !handoff.current, []);
+  const wake = useCallback(() => {
+    queueMicrotask(() => { if (active.current) queue.setReady(ready); });
+  }, [queue, ready]);
+  useLayoutEffect(() => {
+    sheetBlocked.current = sheet !== null;
+    wake();
+  }, [pathname, sheet, wake]);
+  const begin = useCallback((destination: RecipeDetailDestination, finish?: () => void) => {
+    handoff.current = { destination, finish };
+  }, []);
+  const complete = useCallback(({ name, id }: RecipeDetailDestination) => {
+    const waiting = handoff.current;
+    if (waiting?.destination.name !== name || waiting.destination.id !== id) return;
+    handoff.current = null;
+    waiting.finish?.();
+    wake();
+  }, [wake]);
+  useEffect(() => {
+    if (!deletionExit || !active.current) return;
+    if (getCurrentRoute()?.key !== deletionExit.key) {
+      setDeletionExit(null);
+      deletionExit.finish();
+      return;
+    }
+    begin({ name: 'index' }, () => {
+      setDeletionExit(null);
+      deletionExit.finish();
+    });
+    router.dismissTo('/recipes');
+  }, [begin, deletionExit, getCurrentRoute]);
+  const retarget = useCallback(({ name, id }: RecipeDetailDestination, next: RecipeDetailDestination) => {
+    const waiting = handoff.current;
+    if (waiting?.destination.name === name && waiting.destination.id === id) waiting.destination = next;
+  }, []);
+  const registerGuard = useCallback((next: RecipeTabGuard | null, readLock?: 'read' | 'release-read' | 'release') => {
     if (readLock === 'read') readGuard.current = next;
     else if (readLock === 'release-read') {
-      if (readGuard.current === next) readGuard.current = null;
+      if (readGuard.current === next) {
+        readGuard.current = null;
+        wake();
+      }
+    } else if (readLock === 'release') {
+      if (guard.current === next) guard.current = null;
     } else guard.current = next;
-  }, []);
+  }, [wake]);
+
+  const enqueueDeletion = useCallback(function enqueue(
+    operation: RecipeDeletionOperation, retried: boolean, startIndex?: StartIndexDeletion,
+  ) {
+    if (!active.current) return;
+    const identity = { ...operation };
+    queue.enqueue((finish) => {
+      if (startIndex?.(identity, retried, finish)) return;
+      const route = getCurrentRoute();
+      const openTarget = retried && identity.kind === 'delete' &&
+        (route?.name === '[id]/index' || route?.name === '[id]/edit') &&
+        route.params?.id === identity.id ? {
+          isCurrent: () => getCurrentRoute()?.key === route.key,
+          returnToIndex: () => new Promise<void>((finishExit) => {
+            setDeletionExit({ key: route.key, finish: finishExit });
+          }),
+        } : undefined;
+      void background.run(identity, retried, finish, (next, retry) => enqueue(next, retry, startIndex), openTarget);
+    });
+  }, [background.run, getCurrentRoute, queue]);
 
   return (
-    <RecipeNoticeContext.Provider value={notify}>
-      <RecipeTabGuardContext.Provider value={registerGuard}>
-        <OpenBottomSheetContext.Provider value={openSheet}>
-          <Tabs
-            screenListeners={({ route, navigation }) => ({
-              tabPress: (event) => {
-                if (readGuard.current?.(() => {}) ||
-                  (route.name !== 'recipes' && guard.current?.(() => navigation.navigate(route.name)))) {
-                  event.preventDefault();
-                }
-              },
-            })}
-            screenOptions={{
-              headerShown: false,
-              tabBarActiveTintColor: LightColors.primary,
-              tabBarInactiveTintColor: LightColors.mutedText,
-              tabBarLabelStyle: Typography.caption,
-              tabBarIcon: () => null,
-              tabBarStyle: {
-                backgroundColor: LightColors.backgroundElement,
-                borderTopColor: LightColors.backgroundSelected,
-              },
-            }}>
-            <Tabs.Screen name="recipes" options={{ title: '配方' }} />
-            <Tabs.Screen name="purchase" options={{ title: '採購' }} />
-          </Tabs>
-          <BottomSheet
-            visible={sheet !== null}
-            customHeader={sheet?.options?.customHeader}
-            onClose={sheet?.options?.onRequestClose ?? (() => setSheet(null))}>
-            {sheet?.content}
-          </BottomSheet>
-        </OpenBottomSheetContext.Provider>
-      </RecipeTabGuardContext.Provider>
-      <RecipeUpdateNotice ref={notice} />
-    </RecipeNoticeContext.Provider>
+    <RecipeOperationContext.Provider value={{ acquire: queue.acquire, enqueueDeletion,
+      acknowledgedDeletionRoute: deletionExit?.key ?? null, backgroundLocked: background.backgroundLocked,
+      isBackgroundLocked: background.isBackgroundLocked }}>
+      <RecipeNoticeContext.Provider value={notify}>
+        <RecipeTabGuardContext.Provider value={registerGuard}>
+          <RecipeDetailHandoffContext.Provider value={{ begin, complete, retarget }}>
+            <BottomSheetContext.Provider value={{ open: openSheet, visible: sheet !== null }}>
+              <Tabs
+                screenListeners={({ route, navigation }) => ({
+                  tabPress: (event) => {
+                    if (background.isBackgroundLocked() || handoff.current !== null || readGuard.current?.(() => {}) ||
+                      (route.name !== 'recipes' && guard.current?.(() => navigation.navigate(route.name)))) {
+                      event.preventDefault();
+                    }
+                  },
+                })}
+                screenOptions={{
+                  headerShown: false,
+                  tabBarActiveTintColor: LightColors.primary,
+                  tabBarInactiveTintColor: LightColors.mutedText,
+                  tabBarLabelStyle: Typography.caption,
+                  tabBarIcon: () => null,
+                  tabBarStyle: {
+                    backgroundColor: LightColors.backgroundElement,
+                    borderTopColor: LightColors.backgroundSelected,
+                  },
+                }}>
+                <Tabs.Screen name="recipes" options={{ title: '配方' }} />
+                <Tabs.Screen name="purchase" options={{ title: '採購' }} />
+              </Tabs>
+              <BottomSheet
+                visible={sheet !== null}
+                customHeader={sheet?.options?.customHeader}
+                onClose={sheet?.options?.onRequestClose ?? (() => openSheet(null))}>
+                {sheet?.content}
+              </BottomSheet>
+            </BottomSheetContext.Provider>
+          </RecipeDetailHandoffContext.Provider>
+        </RecipeTabGuardContext.Provider>
+        <RecipeUpdateNotice ref={notice} />
+        <RecipeBackgroundRecovery recovery={deletionExit && pathname === '/recipes' ? null : background.recovery} />
+      </RecipeNoticeContext.Provider>
+    </RecipeOperationContext.Provider>
   );
 }
