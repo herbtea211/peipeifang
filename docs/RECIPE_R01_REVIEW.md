@@ -1,5 +1,7 @@
 # Recipe R01｜Development Preparation Review
 
+本頁保留 R01 原始盤點及規劃。現行配方行為見 [配方規格](./RECIPE_SPEC.md)，已實作的讀寫、導航交接及背景操作見 [架構](./APP_ARCHITECTURE.md)。
+
 - Repository：`herbtea211/peipeifang`
 - Branch：`phase-4/page-integration`
 - 基準：`f6b3e5b13df0d7bb8e41a14710938bacc2c9e4c7`。開工時工作區乾淨，與本機追蹤分支無 ahead／behind。

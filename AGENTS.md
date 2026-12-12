@@ -37,7 +37,7 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 - 使用 TypeScript 定義資料型別。
 - 使用 Mock Data 模擬資料庫回傳結果。
 - 新增、修改、刪除操作先在應用程式執行期間模擬。
-- 不需要永久保存資料。
+- 一般 Mock 資料可只存在記憶體。配方快照、操作收據及 Mock Auth Session 依模組規格保存於本機 AsyncStorage，用於驗證重啟與操作一致性。
 - 不需要實作真正的帳號驗證。
 - 不要提前安裝或設定 Supabase。
 

@@ -105,9 +105,9 @@ Expo Router 的括號群組不會出現在網址中。
 - Add 使用 Stack 移除防護與 Tabs 的 tabPress 攔截。有未儲存變更時詢問，儲存中鎖定離開。材料 Modal 優先處理本身關閉。
 - Index、Detail、Add、Edit 共用 RecipeErrorScreen。讀取錯誤的按鈕直接重讀，儲存錯誤的按鈕恢復原 Draft，由使用者手動重新儲存。
 - Add 儲存成功返回 Index，清單在取得焦點後重讀。
-- Detail 依登入 User ID 與路由 Recipe ID 讀取，不依賴 Index 傳入資料。只在 Navigation Focus 重新讀取，並以請求代次和輸入版本保護畫面。Navigation Blur 或確定被 Stack 移除時，只在目前數量有效且改變時非阻塞寫入 latestQuantity。Input Blur 不寫入。
+- Detail 依登入 User ID 與路由 Recipe ID 讀取，不依賴 Index 傳入資料。Navigation Focus 讀取時鎖定操作並以請求代次保護畫面。可控的離開意圖遇到有效且有變更的數量，先確認 `latestQuantity` 寫入及結果，才依 P10／P15 續行。單純失焦不寫入。
 - Detail 重新讀取確認配方已刪除時返回 Index 並通知。首次進入不存在、已刪除或無權存取的 ID，返回並重讀 Index，移除無效路由，透過 Tabs 統一通知「無法開啟此配方」。資料讀取失敗仍走既有錯誤流程。
-- 正常由 Detail 進 Edit 時，以 Recipes Stack 範圍的單次記憶體交接取得原始配方。Edit 建立獨立 Draft，URL 只傳 ID。直達或重整則以目前的 User ID 重讀完整配方；P05 已定案。未取得有效原始配方時，無效 Edit URL 沿用 P04，移除路由、返回並重讀 Index，再顯示中性通知。讀取失敗仍用 noAdd 重讀。
+- 現行 Edit 入口以 User ID 與 URL 的 Recipe ID 透過一次性頁面讀取取得完整原始配方，再建立獨立 Draft。由 Detail 進入時，導覽交接等待 Edit 就緒。未取得有效配方時依 P05 移除無效路由、返回並重讀 Index，再顯示中性通知。讀取失敗仍用 noAdd 重讀。與配方規格 §06 的 Detail 快照策略差異留 P1-06 核對。
 - Add 與 Edit 共用 RecipeForm、材料 Sheet、Dirty Guard、儲存鎖定及 5 秒 API 預算。Edit 成功回原 Detail，另存成功移除舊 Detail 與 Edit。原生重設 Recipes Stack 為 Index 與新 Detail；Web 先返回 Index 註冊歷史，再推入新 Detail。
 - Index 沿用 ListItem 左滑與刪除確認，持久化成功才更新清單和 Empty State。成功寫入使舊清單讀取失效，Index 取得焦點時仍重讀。P07 復原成功後，各平台直接更新 Index，配方依原排序顯示，無額外成功通知。
 - P06：依 Session User ID 掛載一個 Android Expo UI SnackbarHost。R02／R04 背景訊息與 R06 復原／重試一起進入原生佇列，採 Long 及原生動作，無優先權。已安裝的 Expo UI 58.0.28 沒有公開的 dismiss、replace 或清空佇列 API，Host 卸載會取消原生 coroutine。
@@ -176,7 +176,7 @@ Expo Router 的括號群組不會出現在網址中。
 | Delete／Restore 與 P06 | P06 接受排隊及多筆有效通知。現行按配方鎖允許另一配方或通知在寫入中啟動操作。 | 保留原生佇列。確認忙碌時按通知動作的處理方式，以及通知觸發操作時所在頁面的鎖定範圍。各動作在寫入前仍核對帳號、週期及冪等鍵。P07 維持無成功通知。 |
 | Auth 與共用導覽 | Login／Verification 部分控制項鎖定；原生／Web 返回及跨頁交接未一同等待。 | 用既有導航攔截與各頁狀態補足。延遲 Session 寫入，驗證輸入、清除、重送、系統返回、手勢、Web Back 及登入狀態交接。確認失敗或取消後可重試。 |
 
-### R07 目標架構（待實作）
+### R07 架構準則
 
 - Auth Stack／Provider 負責 Session 與 P19。各頁負責資料與 UI 狀態；既有按 Session 掛載的 UserTabs 優先負責跨頁操作鎖與通知意圖。Session 切換使舊等待意圖、晚回應及導覽續行失效；已送出的寫入仍綁定原帳號。
 - 來源頁同步防重入，沿用 RecipeTabGuardContext、usePreventRemove 與原導覽動作的單次續行。目的頁確認資料及畫面就緒後才解除交接鎖。轉場動畫僅表示視覺轉場。Web 採 P20，取消離開須維持 URL、畫面與輸入一致。
@@ -204,7 +204,11 @@ Expo Router 的括號群組不會出現在網址中。
 
 
 - Step 5 Index 接入刪除／復原結果觀察及 P25 提示。成功先透過同一輪新快照讀取清單與 lifecycle，使用既有讀取代次作廢舊請求。確認讀取失敗只重讀，畫面提交後才解除操作鎖。依 P28，只有目前仍是原刪除週期時顯示成功通知及 Undo，週期已變更則安靜更新。確認失敗也先重讀並等待畫面提交，通知重試前再重驗原週期與操作鍵。R07-4 佇列及跨頁通知依同一原則。
-- R07-3 依 P27 整合 Quantity Evidence、離開前儲存及導覽交接；Step 5 保留失焦寫入。
+### R07-3／R07-4 現行實作
+
+- Detail 在 App 內可控的離開意圖上處理有效新份量，沿用 Stack／Tab 守衛。份量服務以原操作識別保存及確認證據；來源保留鎖，目的頁依 `RecipeDetailHandoffContext` 回報焦點、資料與畫面就緒。Step 5 的失焦寫入屬歷史基準。
+- `UserTabs` 按 Session 建立 `RecipeOperationQueue`。讀取守衛、正在使用的原料 Sheet 及導覽交接會暫停 FIFO 續行；退出 Session 使舊意圖與回呼失效。原生 Android Snackbar 負責通知呈現與點擊，資料佇列負責執行順序。
+- 背景操作以 `useBackgroundRecipeDeletion` 搭配全螢幕恢復畫面處理 Unknown 與讀取失敗。P28-A 的同配方刪除只在確認後放行目前頁面至 Index，待 Index 就緒並核對週期後決定復原通知。原生返回、手勢、Snackbar、焦點與讀屏仍待實機。
 
 ### 後續評估檔案
 

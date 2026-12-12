@@ -58,6 +58,7 @@
 
 ## 06｜Edit
 - 使用 Detail 原始資料建立獨立 Draft，不額外讀取 API，不使用換算後材料或 latestQuantity 作為原始數量。
+- 實作差異（R07-3 後）：Edit 以同一 User ID 與 Recipe ID 讀取完整原始配方後建立 Draft，Detail→Edit 導覽交接等待該讀取就緒。快照與共用讀取策略留 P1-06 檢討。
 - P05：尚未取得有效原始配方時，直接進入不存在、已刪除或無權存取的 Edit URL，移除無效 Edit 路由並返回 Index。Index 取得焦點後重讀，統一通知「無法開啟此配方」。Android 用既有 Snackbar Long，iOS／Web 用既有單鍵 Alert。無重試、復原或另存入口，不揭露配方存在狀態或其他使用者資料。一般 I/O 失敗依 P09。已取得有效 Draft 後仍依下列 Save As 規則。
 - 儲存需 dirty 且全部有效；恢復原始即 Disabled。
 - 成功更新完整配方及材料，保留配方 ID、建立時間，返回 Detail 重讀，不額外成功通知。
@@ -456,7 +457,7 @@ Android／iOS 的 Add、Edit、Save As、Delete、Restore 進入 Unknown 時，�
 原 Promise 與同一操作的可靠終局證據若真正衝突，維持 Unknown 與原操作鎖，不採用任一結果、不重送寫入。Mock 階段不新增權威終局紀錄或衝突處理 UI。App 重啟依 P18；正式 Supabase 階段再評估權威紀錄與恢復機制。
 
 ### P27｜Quantity Evidence（Approved，方案 B）
-換算結果證據移至 R07-3，與 Detail 離開前儲存與導覽交接一起實作。必要範圍包含每次寫入的唯一識別、可靠成功／失敗證據、原寫入與收據的持久化一致性、相同份量值的結果契約、Quantity Revision 與 Operation Key 的責任區分、Unknown 確認及操作鎖／交接，遵循 P12／P17／P23／P25／P26。Step 5 維持現有失焦寫入及資料欄位。
+換算結果證據移至 R07-3，與 Detail 離開前儲存與導覽交接一起實作。必要範圍包含每次寫入的唯一識別、可靠成功／失敗證據、原寫入與收據的持久化一致性、相同份量值的結果契約、Quantity Revision 與 Operation Key 的責任區分、Unknown 確認及操作鎖／交接，遵循 P12／P17／P23／P25／P26。R07-2 Step 5 的失焦寫入為歷史基準。現行 Detail 依 P10／P15 處理可控離開意圖。
 
 ### P28｜過期刪除週期安靜更新（Approved，方案 A）
 歷史成功與目前資料有效性分開判定。原刪除週期已失效時，依 P23 重讀目前資料，不顯示過期成功通知或 Undo；畫面更新後才解鎖。目前仍在原週期，沿用既有通知及 Undo。R07-4 的通知佇列與跨頁操作遵循同一規則。

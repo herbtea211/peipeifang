@@ -47,15 +47,15 @@ function UserTabs({ userId }: { userId: string }) {
       },
     });
   }, []);
-  const background = useBackgroundRecipeDeletion(userId, notify);
+  const { backgroundLocked, isBackgroundLocked, recovery, run } = useBackgroundRecipeDeletion(userId, notify);
   const [sheet, setSheet] = useState<{ content: ReactNode; options?: BottomSheetOptions } | null>(null);
   const sheetBlocked = useRef(false);
 
   const openSheet = useCallback((content: ReactNode, options?: BottomSheetOptions) => {
-    if (content !== null && background.isBackgroundLocked()) return;
+    if (content !== null && isBackgroundLocked()) return;
     if (content !== null) sheetBlocked.current = true;
     setSheet(content === null ? null : { content, options });
-  }, [background.isBackgroundLocked]);
+  }, [isBackgroundLocked]);
   const guard = useRef<RecipeTabGuard | null>(null);
   const readGuard = useRef<RecipeTabGuard | null>(null);
   const handoff = useRef<{ destination: RecipeDetailDestination; finish?: () => void } | null>(null);
@@ -123,14 +123,13 @@ function UserTabs({ userId }: { userId: string }) {
             setDeletionExit({ key: route.key, finish: finishExit });
           }),
         } : undefined;
-      void background.run(identity, retried, finish, (next, retry) => enqueue(next, retry, startIndex), openTarget);
+      void run(identity, retried, finish, (next, retry) => enqueue(next, retry, startIndex), openTarget);
     });
-  }, [background.run, getCurrentRoute, queue]);
+  }, [getCurrentRoute, queue, run]);
 
   return (
     <RecipeOperationContext.Provider value={{ acquire: queue.acquire, enqueueDeletion,
-      acknowledgedDeletionRoute: deletionExit?.key ?? null, backgroundLocked: background.backgroundLocked,
-      isBackgroundLocked: background.isBackgroundLocked }}>
+      acknowledgedDeletionRoute: deletionExit?.key ?? null, backgroundLocked, isBackgroundLocked }}>
       <RecipeNoticeContext.Provider value={notify}>
         <RecipeTabGuardContext.Provider value={registerGuard}>
           <RecipeDetailHandoffContext.Provider value={{ begin, complete, retarget }}>
@@ -138,7 +137,7 @@ function UserTabs({ userId }: { userId: string }) {
               <Tabs
                 screenListeners={({ route, navigation }) => ({
                   tabPress: (event) => {
-                    if (background.isBackgroundLocked() || handoff.current !== null || readGuard.current?.(() => {}) ||
+                    if (isBackgroundLocked() || handoff.current !== null || readGuard.current?.(() => {}) ||
                       (route.name !== 'recipes' && guard.current?.(() => navigation.navigate(route.name)))) {
                       event.preventDefault();
                     }
@@ -168,7 +167,7 @@ function UserTabs({ userId }: { userId: string }) {
           </RecipeDetailHandoffContext.Provider>
         </RecipeTabGuardContext.Provider>
         <RecipeUpdateNotice ref={notice} />
-        <RecipeBackgroundRecovery recovery={deletionExit && pathname === '/recipes' ? null : background.recovery} />
+        <RecipeBackgroundRecovery recovery={deletionExit && pathname === '/recipes' ? null : recovery} />
       </RecipeNoticeContext.Provider>
     </RecipeOperationContext.Provider>
   );

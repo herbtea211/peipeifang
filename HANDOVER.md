@@ -1,5 +1,16 @@
 # 配配方 Agent 團隊交接
 
+## 2026-12-12｜Recipe Page Integration 交接
+
+Repo 為 `herbtea211/peipeifang`，分支 `phase-4/page-integration`。已核對的功能基準為 [7c47dd6](https://github.com/herbtea211/peipeifang/commit/7c47dd6cbfeaaaef6d6aa7510aff416e2e1e15dc)，最終交接 SHA 由 PM 的結案報告記錄。
+
+- R01～R06 與 R07-1／R07-2 為既有驗收基準。R07-3 已接入 Detail 離開前保存、P27 份量證據與目的頁就緒交接。R07-4 已接入 FIFO、Session／Sheet 保護、背景恢復及 P28-A。R08 已有核心 Chromium 回歸；Android／iOS 原生實機維持 **Not Verified**。詳見 [開發計畫](docs/DEV_PLAN.md) 與 [待測清單](docs/PENDING_TESTS.md)。
+- 接手時以實際交接 SHA 為準，核對工作樹與遠端。先讀 [AGENTS](AGENTS.md)、[架構](docs/APP_ARCHITECTURE.md)、[資料契約](docs/DATA_REQUIREMENTS.md)、[配方規格](docs/RECIPE_SPEC.md) 與 [Auth 規格](docs/AUTH_SPEC.md)。此階段只涵蓋 Recipe Page Integration，Auth、採購測試頁與共用元件僅驗證受影響的回歸。
+- P20 的 Web Forward 限制由 PO 接受並延至 P1-05。once Focus 保留 Accepted Risk，延至 P1-06。Mock 的終局證據限制與正式清理屬後續產品或 Supabase 工作。P29 F03-A／B 為正式上架 Release Blocker，保留 P1-02 及正式 Auth 階段的驗收。noStart 和正式採購功能延後。
+- 原生匯出與 Chromium 的注入通知不構成原生畫面、手勢或讀屏驗收。條件式結案須經產品顧問審查與 Product Owner 最終確認。適用範圍見 [核准的結案執行指令](https://chatgpt.com/space/page_c2f9169d1050819180c6af1ffec83b3e)。
+
+## 2026-12-05｜R07-2 歷史交接
+
 日期：2026/12/05
 開始動作時間：08:15（台灣時間）
 

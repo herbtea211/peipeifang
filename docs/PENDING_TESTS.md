@@ -235,6 +235,6 @@ R02～R06 既有清單保留先前實作的回歸記錄。涉及舊背景讀取�
   - R07-4 同配方重試刪除（P28-A）：覆蓋 Detail／Edit 草稿、Sheet 等待、確認前維持鎖定、確認後單次回清單及清單讀取失敗後重讀。核對無多餘的捨棄提示或換算寫入、復原通知在清單就緒後才顯示、第二次確認失敗僅通知一次，及 Unknown／過期週期／Session 失效不觸發成功導覽。
   - R07-4 同配方復原通知：於目的 Index 讀取期間外部復原，清單需顯示配方且不發過期通知；清單已就緒但發布前查核讀取失敗或逾時，須解除操作鎖、不重送寫入或顯示復原通知。
 
-**已驗證基準**：獨立 Chromium 透過注入通知入口及延遲／失敗讀寫驗證 P28-A 的 Detail／Edit、第二次確定失敗、Unknown、Session 切換、目的頁讀取期間復原及發布前查核失敗。跨頁 Sheet、FIFO 及通知回歸通過。Android／iOS Expo export 通過；原生通知呈現、返回、焦點及讀屏待實機驗收。
+**已驗證基準**（[7c47dd6](https://github.com/herbtea211/peipeifang/commit/7c47dd6cbfeaaaef6d6aa7510aff416e2e1e15dc) 的 Recipe 功能）：獨立 Chromium 透過注入通知入口及延遲／失敗讀寫驗證 P28-A 的 Detail／Edit、第二次確定失敗、Unknown、Session 切換、目的頁讀取期間復原及發布前查核失敗。跨頁 Sheet、FIFO 及通知回歸通過。Android／iOS Expo export 通過；原生通知呈現、返回、焦點及讀屏為 Not Verified，延至本輪產品開發改善後。條件式結案的同版選測與證據以 PM 最終報告為準。
 
 **平台無法保證**：背景切換、系統終止、Web 重整及關頁可能中止非同步流程；驗收應記錄觀察，重啟依 P18 正常載入。

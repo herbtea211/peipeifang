@@ -127,7 +127,9 @@ R07-2 Completed。Step 1～8 均為 Review Passed，共用架構已核准。Step
 
 R07-1 已通過最終 Code Review，包含 F04／P23 修正及既有環境回歸。Chromium、Node 逆序注入、Expo Web Build 與 Android Metro Export 均通過。F01 已排除，F02 留待 R08，F03 由 R07-4 處理，F04 修正與 Review 通過，F05 為非阻斷性建議，F06 留待 R07-3 驗證。
 
-各階段獨立 Review，通過後才進入下一階段。四階段及共用驗收完成後才結案 R07。R08 已先驗證可獨立執行的核心流程，原生實機驗收仍待執行。
+各階段獨立 Review。R01～R08 Recipe Page Integration 的條件式結案須經產品顧問審查與 PO 最終確認。R08 已驗證核心 Chromium 流程，Android／iOS 原生實機維持 Not Verified，依決策延至本輪產品開發改善後。
+
+P20 Web Forward 為 Accepted Risk，延至 P1-05；once Focus 及共用讀取機制延至 P1-06。P26／P27 Mock 證據限制保留，正式資料層留 Supabase 階段。P29 F03-A／B 保留正式上架 Release Blocker，依 P1-02 與正式 Auth 階段驗證。noStart 與正式採購延後，只維護採購測試頁的相關回歸。
 
 ##### Recipe Module Review 與 UI/UX Refinement
 
