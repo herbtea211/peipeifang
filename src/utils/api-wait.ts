@@ -5,7 +5,7 @@ export type ApiWait<T> =
   | { kind: 'rejected'; error: unknown }
   | { kind: 'timeout' };
 
-export async function waitForApi<T>(operation: Promise<T>): Promise<ApiWait<T>> {
+export async function waitForApi<T>(operation: Promise<T>, timeoutMs = API_TIMEOUT_MS): Promise<ApiWait<T>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -14,7 +14,7 @@ export async function waitForApi<T>(operation: Promise<T>): Promise<ApiWait<T>> 
         (error: unknown) => ({ kind: 'rejected', error }),
       ),
       new Promise<ApiWait<T>>((resolve) => {
-        timer = setTimeout(() => resolve({ kind: 'timeout' }), API_TIMEOUT_MS);
+        timer = setTimeout(() => resolve({ kind: 'timeout' }), timeoutMs);
       }),
     ]);
   } finally {
