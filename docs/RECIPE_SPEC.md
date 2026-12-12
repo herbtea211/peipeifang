@@ -58,7 +58,7 @@
 
 ## 06｜Edit
 - 使用 Detail 原始資料建立獨立 Draft，不額外讀取 API，不使用換算後材料或 latestQuantity 作為原始數量。
-- 實作差異（R07-3 後）：Edit 以同一 User ID 與 Recipe ID 讀取完整原始配方後建立 Draft，Detail→Edit 導覽交接等待該讀取就緒。快照與共用讀取策略留 P1-06 檢討。
+- 實作差異（R07-3 後）：Edit 以同一 User ID 與 Recipe ID 讀取完整原始配方後建立 Draft，Detail→Edit 導覽交接等待該讀取就緒。產品顧問審查與 PO 結案核准已確認此規格與實作差異，納入 P1-06 與快照、共用讀取策略一併檢討。本階段維持已定案規格與現行實作。
 - P05：尚未取得有效原始配方時，直接進入不存在、已刪除或無權存取的 Edit URL，移除無效 Edit 路由並返回 Index。Index 取得焦點後重讀，統一通知「無法開啟此配方」。Android 用既有 Snackbar Long，iOS／Web 用既有單鍵 Alert。無重試、復原或另存入口，不揭露配方存在狀態或其他使用者資料。一般 I/O 失敗依 P09。已取得有效 Draft 後仍依下列 Save As 規則。
 - 儲存需 dirty 且全部有效；恢復原始即 Disabled。
 - 成功更新完整配方及材料，保留配方 ID、建立時間，返回 Detail 重讀，不額外成功通知。
