@@ -238,3 +238,9 @@ R02～R06 既有清單保留先前實作的回歸記錄。涉及舊背景讀取�
 **已驗證基準**（[7c47dd6](https://github.com/herbtea211/peipeifang/commit/7c47dd6cbfeaaaef6d6aa7510aff416e2e1e15dc) 的 Recipe 功能）：獨立 Chromium 透過注入通知入口及延遲／失敗讀寫驗證 P28-A 的 Detail／Edit、第二次確定失敗、Unknown、Session 切換、目的頁讀取期間復原及發布前查核失敗。跨頁 Sheet、FIFO 及通知回歸通過。Android／iOS Expo export 通過；原生通知呈現、返回、焦點及讀屏為 Not Verified，延至本輪產品開發改善後。R01～R08 已經 PO 核准條件式結案，最終驗收基準為 [d4dd1dae3bc16d1306e966849101109494ea0ad0](https://github.com/herbtea211/peipeifang/commit/d4dd1dae3bc16d1306e966849101109494ea0ad0)。同版選測及原始輸出分別見 [正式結案報告](https://chatgpt.com/space/page_91484c0ae4fc81918e2b71c000461d18)與[回歸原始輸出](https://chatgpt.com/space/page_5d8acb7d26b48191859c90bec5c0a74e)。基準歷史證據與最終版選測分開記錄，既有待驗及正式上架阻擋項目保留。
 
 **平台無法保證**：背景切換、系統終止、Web 重整及關頁可能中止非同步流程；驗收應記錄觀察，重啟依 P18 正常載入。
+
+## P1-01／P1-02｜Startup 與 Mock Auth
+
+- [ ] Android／iOS 正式模式安裝後錄影驗證啟動底色、圖像位置與大小、閃白、轉場、不同裝置與冷／暖啟動。
+- [ ] Android／iOS 驗證從 Loading 到 Unknown 終止的 Modal、返回防護、原生鍵盤、OTP 貼上與自動填入、完整 App 重啟後的 Session。Web 對應重啟行為另驗。
+- [ ] 保留 P29 F03-A／F03-B 正式上架阻擋與跨執行環境一致性待辦。

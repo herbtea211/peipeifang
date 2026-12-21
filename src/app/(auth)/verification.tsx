@@ -72,11 +72,10 @@ export default function VerificationScreen() {
           setVerificationEmail(null);
           router.dismissTo('/login');
         }} />
-      {status}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <ThemedText
           accessibilityLiveRegion="polite"
-          themeColor={error ? 'error' : 'text'}
+          themeColor="text"
           style={styles.instructions}>
           {error || '輸入電子郵件中接收的驗證碼\n*有效期限15分鐘'}
         </ThemedText>
@@ -112,6 +111,7 @@ export default function VerificationScreen() {
           </Pressable>
         )}
       </ScrollView>
+      {status}
     </SafeAreaView>
   );
 }

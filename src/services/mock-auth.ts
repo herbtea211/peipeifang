@@ -4,6 +4,7 @@ import type { MockSession, SocialProvider } from '@/types/auth';
 import { waitForApi } from '@/utils/api-wait';
 
 const sessionKey = 'peipeifang.mock-session';
+export type MockSignInResult = 'signed-in' | 'inactive' | 'unknown';
 let sessionWrites = Promise.resolve();
 let attemptSequence = 0;
 
@@ -41,32 +42,18 @@ export function clearMockSession() {
 }
 
 export async function resolveMockSessionWrite(
-  session: MockSession, { isCurrent, confirm, observeLateAcknowledgement = true, onPersisted, publish }: {
+  session: MockSession, { isCurrent, onPersisted, publish }: {
     isCurrent: () => boolean;
-    confirm: () => Promise<boolean>;
-    observeLateAcknowledgement?: boolean;
     onPersisted?: () => void;
     publish: (session: MockSession) => void;
   },
-): Promise<boolean> {
+): Promise<MockSignInResult> {
   const attemptId = `${Date.now()}-${++attemptSequence}-${Math.random().toString(36).slice(2)}`;
   const payload = JSON.stringify({ version: 1, attemptId, session });
   let writeStarted = false;
-  let persisted = false;
+  let preserved = false;
   let published = false;
-  let conflict = false;
-  let saved: MockSession | undefined;
-  let checking: Promise<MockSession | undefined> | undefined;
-
-  function markPersisted() {
-    if (persisted) return;
-    persisted = true;
-    try {
-      onPersisted?.();
-    } catch {
-      // A callback exception does not change the durable write result.
-    }
-  }
+  let conflictingEvidence = false;
 
   async function readEvidence() {
     const record = parseSessionRecord(await AsyncStorage.getItem(sessionKey));
@@ -78,73 +65,53 @@ export async function resolveMockSessionWrite(
     return record.session;
   }
 
-  function check() {
-    if (!checking) {
-      checking = (async () => {
-        const result = await waitForApi(readEvidence());
-        if (!isCurrent() || result.kind !== 'fulfilled') return;
-        if (result.value === 'conflict') {
-          conflict = true;
-          return;
-        }
-        if (conflict || !result.value) return;
-        markPersisted();
-        saved = result.value;
-        return saved;
-      })().catch(() => undefined).finally(() => { checking = undefined; });
-    }
-    return checking;
-  }
-
   const original = serializeSessionWrite(async () => {
-    if (!isCurrent()) return;
+    if (preserved || !isCurrent()) return;
     writeStarted = true;
     await AsyncStorage.setItem(sessionKey, payload);
-    markPersisted();
+    return session;
+  });
+  const acknowledged = new Promise<MockSession>((resolve) => {
+    void original.then((written) => { if (written) resolve(written); }, () => {});
   });
 
-  function publishIfCurrent(confirmed: MockSession | undefined) {
-    if (!isCurrent() || !confirmed || conflict) return false;
+  function publishConfirmed(confirmed: MockSession): MockSignInResult {
     try {
+      onPersisted?.();
       publish(confirmed);
+      published = true;
+      return 'signed-in';
     } catch {
-      // The provider runs its fallible navigation preparation before publishing.
-      return false;
+      preserved = true;
+      return 'unknown';
     }
-    published = true;
-    return true;
   }
 
-  // Web retains read-only late ACK validation under its manual confirmation UI.
-  // Native waits for the Alert action before any lookup for an unknown write.
-  if (observeLateAcknowledgement) {
-    void original.then(() => { if (isCurrent()) void check(); }, () => {});
-  }
   try {
-    const initial = await waitForApi(original).catch(() => undefined);
-    if (!isCurrent()) return false;
-    if (initial?.kind === 'fulfilled' && publishIfCurrent(saved ?? await check())) return true;
+    const initial = await waitForApi(original, 3000);
+    if (!isCurrent()) return 'inactive';
+    if (initial.kind === 'fulfilled' && initial.value) return publishConfirmed(initial.value);
 
-    while (isCurrent()) {
-      const accepted = await Promise.resolve().then(confirm).catch(() => false);
-      if (!isCurrent()) break;
-      if (!accepted) {
-        // Back off if a prompt adapter repeatedly fails before presenting.
-        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
-        continue;
-      }
-      if (conflict) continue;
-      if (publishIfCurrent(saved ?? await check())) return true;
+    for (let query = 0; query < 2; query++) {
+      const lookup = readEvidence();
+      const confirmation = conflictingEvidence ? lookup : Promise.race([lookup, acknowledged]);
+      const result = await waitForApi(confirmation, 2000);
+      if (!isCurrent()) return 'inactive';
+      if (result.kind === 'fulfilled' && result.value === 'conflict') conflictingEvidence = true;
+      const confirmed = result.kind === 'fulfilled' && result.value !== 'conflict' ? result.value : undefined;
+      if (!conflictingEvidence && confirmed) return publishConfirmed(confirmed);
     }
-    return false;
+
+    // Terminal Unknown retains the original storage outcome for Startup.
+    preserved = true;
+    return 'unknown';
   } finally {
-    if (writeStarted && !published && !isCurrent()) {
-      // Cleanup stays ordered with subsequent writes and only removes this attempt.
-      // For OTP, keep the challenge reserved until retirement has finished.
+    if (writeStarted && !preserved && !published && !isCurrent()) {
+      // Other invalidations retain the existing attempt-specific cleanup.
       await serializeSessionWrite(async () => {
         const evidence = await waitForApi(readEvidence());
         if (evidence.kind === 'fulfilled' && evidence.value && evidence.value !== 'conflict') {
-          markPersisted();
+          onPersisted?.();
           await AsyncStorage.removeItem(sessionKey);
         }
       }).catch(() => undefined);
@@ -171,7 +138,7 @@ export function getOtpChallenge(email: string) {
 export async function verifyOtp(
   email: string,
   code: string,
-  saveSession: (session: MockSession, onPersisted: () => void) => Promise<boolean | void>,
+  saveSession: (session: MockSession, onPersisted: () => void) => Promise<MockSignInResult>,
   now = Date.now(),
 ): Promise<string | undefined> {
   const challenge = challenges.get(email);
@@ -181,12 +148,14 @@ export async function verifyOtp(
   if (code !== '123456') return '驗證碼錯誤';
 
   challenge.saving = true;
+  let keepReservation = false;
   try {
     const markUsed = () => { challenge.used = true; };
-    const saved = await saveSession({ user: { id: `email:${email}`, email, provider: 'email' } }, markUsed);
-    if (saved !== false) markUsed();
+    const result = await saveSession({ user: { id: `email:${email}`, email, provider: 'email' } }, markUsed);
+    keepReservation = result === 'unknown';
+    if (result === 'signed-in') markUsed();
   } finally {
-    challenge.saving = false;
+    if (!keepReservation) challenge.saving = false;
   }
 }
 

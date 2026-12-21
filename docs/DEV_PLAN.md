@@ -89,6 +89,11 @@
 - Auth UI 第一輪調整 Login 文案與按鈕置中、共用 Input 聚焦回饋及 Verify 游標格提示。原生鍵盤待實機驗收。
 - Auth UI-06 已加入隱藏原生 OTP 文字的修正方案，Android Expo Go 驗收仍待完成。詳見 [ERR-008](./ERROR_LOG.md#err-008android-otp-文字重疊)。
 
+#### P1-01／P1-02｜Startup 與 Mock Auth 收尾
+
+- Startup 共用開啟畫面的底色與插圖，React 版面及插圖載入結束後才放行 Splash。Session 啟動讀取保留每次 5 秒、自動重試一次及錯誤時手動重試。
+- Mock Auth 已接入點擊時 Email 格式驗證、全畫面 Loading、原操作 3 秒及最多兩次各 2 秒的唯讀確認。終止 Unknown 停止介面續行並保留原寫入可能結果。原生及正式 Session 恢復仍待驗收。
+
 #### Recipe｜Phase 4 Page Integration
 
 延續既有 UI First 循環。產品規格見 [RECIPE_SPEC.md](./RECIPE_SPEC.md)，逐圖對照、R01 評估及各任務的依賴、驗收、回歸與真機測試見 [R01 Review Report](./RECIPE_R01_REVIEW.md)。
