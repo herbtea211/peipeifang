@@ -120,7 +120,7 @@ export async function readRecipeIndexAfterDeletion(userId: string, operation: Re
   const targets = snapshot.recipes.filter(({ id, userId: owner }) => id === operation.id && owner === userId);
   const [target] = targets;
   return {
-    recipes: activeRecipes(snapshot, userId),
+    recipes: completeActiveRecipes(snapshot, userId),
     canOfferRestore: operation.kind === 'delete' && targets.length === 1 && !!target && target.deletedAt !== null &&
       Number.isFinite(Date.parse(target.deletedAt)) && target.deletionRevision === operation.revision + 1,
     canRetry: targets.length === 1 && !!target && isCompleteRecipe(target) &&
@@ -136,6 +136,23 @@ function activeRecipes(snapshot: RecipeSnapshot, userId: string): RecipeIndexEnt
   return snapshot.recipes
     .filter((entry) => entry.userId === userId && entry.deletedAt === null)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+function completeActiveRecipes(snapshot: RecipeSnapshot, userId: string): Recipe[] {
+  const ids = new Set<string>();
+  for (const recipe of snapshot.recipes) {
+    if (recipe.userId !== userId) continue;
+    if (ids.has(recipe.id)) throw new Error('Duplicate recipe ID');
+    ids.add(recipe.id);
+  }
+  return activeRecipes(snapshot, userId).map((recipe) => {
+    if (!isCompleteRecipe(recipe)) throw new Error('Invalid full recipe list');
+    return { ...recipe, ingredients: [...recipe.ingredients].sort((a, b) => a.sortOrder - b.sortOrder) };
+  });
+}
+
+export async function listCompleteRecipes(userId: string): Promise<Recipe[]> {
+  return completeActiveRecipes(await readSnapshot(userId), userId);
 }
 
 export async function listRecipes(userId: string): Promise<RecipeIndexEntry[]> {
@@ -423,10 +440,9 @@ function findCompleted(snapshot: RecipeSnapshot, userId: string, key: string, fi
   return recipe;
 }
 
-function availableName(snapshot: RecipeSnapshot, userId: string, name: string, exceptId?: string) {
+export function suggestRecipeName(recipes: readonly { name: string }[], name: string) {
   const normalize = (value: string) => value.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
-  const taken = new Set(snapshot.recipes.filter((entry) => entry.userId === userId && entry.deletedAt === null && entry.id !== exceptId)
-    .map((entry) => normalize(entry.name)));
+  const taken = new Set(recipes.map((entry) => normalize(entry.name)));
   let candidate = name;
   for (let suffix = 1; taken.has(normalize(candidate)); suffix++) {
     candidate = name + '（' + suffix + '）';
@@ -434,8 +450,19 @@ function availableName(snapshot: RecipeSnapshot, userId: string, name: string, e
   return candidate;
 }
 
+function availableName(snapshot: RecipeSnapshot, userId: string, name: string, exceptId?: string) {
+  return suggestRecipeName(snapshot.recipes.filter((entry) =>
+    entry.userId === userId && entry.deletedAt === null && entry.id !== exceptId), name);
+}
+
 // A deterministic business rejection reached before this invocation attempts to persist.
 export class RecipeWriteNotStartedError extends Error {}
+
+export class RecipeNameChangedError extends RecipeWriteNotStartedError {
+  constructor(readonly suggestedName: string) {
+    super('Approved recipe name is no longer available');
+  }
+}
 
 function validateCreate(snapshot: RecipeSnapshot, userId: string, draft: RecipeDraft, sourceId?: string) {
   const source = sourceId === undefined ? undefined : snapshot.recipes.find((entry) =>
@@ -455,16 +482,15 @@ export async function prepareRecipeCreate(userId: string, key: string, draft: Re
   });
 }
 
-export function createRecipe(userId: string, key: string, draft: RecipeDraft, approvedName: string, sourceId?: string) {
+export function createRecipeWithResult(userId: string, key: string, draft: RecipeDraft, approvedName: string, sourceId?: string) {
   return serializeWrite(userId, async () => {
     const snapshot = await readSnapshot(userId);
     const fingerprint = recipeFingerprint(draft);
     const completed = findCompleted(snapshot, userId, key, fingerprint, sourceId);
-    if (completed) return completed;
+    if (completed) return { recipe: completed, replayed: true as const };
     validateCreate(snapshot, userId, draft, sourceId);
-    if (availableName(snapshot, userId, draft.name.trim()) !== approvedName) {
-      throw new RecipeWriteNotStartedError('Approved recipe name is no longer available');
-    }
+    const suggestedName = availableName(snapshot, userId, draft.name.trim());
+    if (suggestedName !== approvedName) throw new RecipeNameChangedError(suggestedName);
 
     const recipe: Recipe = {
       id: key,
@@ -486,10 +512,13 @@ export function createRecipe(userId: string, key: string, draft: RecipeDraft, ap
       recipes: [...snapshot.recipes, recipe],
       completedCreates: { ...snapshot.completedCreates, [key]: { fingerprint, recipeId: recipe.id, sourceId: sourceId ?? null } },
     } satisfies RecipeSnapshot));
-    return recipe;
+    return { recipe, replayed: false as const };
   });
 }
 
+export async function createRecipe(userId: string, key: string, draft: RecipeDraft, approvedName: string, sourceId?: string) {
+  return (await createRecipeWithResult(userId, key, draft, approvedName, sourceId)).recipe;
+}
 
 function editTarget(snapshot: RecipeSnapshot, userId: string, id: string, key: string, draft: RecipeDraft) {
   const fingerprint = recipeFingerprint(draft);

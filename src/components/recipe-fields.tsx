@@ -20,10 +20,19 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
   addingRecipe?: boolean;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [quantityError, setQuantityError] = useState('');
   const ingredientLabel = addingRecipe ? '原料' : '材料';
   const nameLabel = ingredient ? `${ingredientLabel}名稱` : '配方名稱';
   const quantityLabel = ingredient ? `${ingredientLabel}數量` : '製成數量';
   const formatUnit = addingRecipe ? formatAddRecipeUnit : ingredient ? undefined : formatRecipeYieldUnit;
+
+  function changeQuantity(quantity: string) {
+    if (addingRecipe) {
+      if (!/^\d*(?:\.\d{0,3})?$/.test(quantity)) return;
+      setQuantityError(quantity.endsWith('.') ? '' : getQuantityError(quantity));
+    }
+    onChange({ ...fields, quantity });
+  }
 
   return (
     <View style={styles.fields}>
@@ -36,6 +45,7 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
         maxLength={ingredient ? 20 : Math.max(30, originalName === fields.name ? fields.name.length : 0)}
         placeholder={nameLabel}
         accessibilityLabel={nameLabel}
+        autoFocus={addingRecipe}
         disabled={disabled}
         rightIcon="x"
         rightIconAccessibilityLabel={`清除${nameLabel}`}
@@ -45,14 +55,18 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
         <View style={styles.quantity}>
           <Input
             value={fields.quantity}
-            onChangeText={(quantity) => onChange({ ...fields, quantity })}
+            onChangeText={changeQuantity}
+            onBlur={addingRecipe ? () => setQuantityError(getQuantityError(fields.quantity)) : undefined}
+            helperText={addingRecipe ? quantityError : undefined}
+            overlayHelper={addingRecipe}
+            error={addingRecipe && !!quantityError}
             keyboardType="decimal-pad"
             placeholder={ingredient && addingRecipe ? '數量' : quantityLabel}
             accessibilityLabel={quantityLabel}
             disabled={disabled}
             rightIcon="x"
             rightIconAccessibilityLabel={`清除${quantityLabel}`}
-            onRightIconPress={() => onChange({ ...fields, quantity: '' })}
+            onRightIconPress={() => changeQuantity('')}
           />
         </View>
         <Button
@@ -77,6 +91,15 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
       )}
     </View>
   );
+}
+
+function getQuantityError(quantity: string) {
+  if (!quantity) return '';
+  if (quantity.endsWith('.')) return '請輸入完整數量';
+  const value = Number(quantity);
+  if (value < 0.001) return '數量不得小於 0.001';
+  if (value > 999999.999) return '數量不得大於 999999.999';
+  return '';
 }
 
 const styles = StyleSheet.create({

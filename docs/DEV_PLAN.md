@@ -93,6 +93,12 @@
 
 - Startup 共用開啟畫面的底色與插圖，React 版面及插圖載入結束後才放行 Splash。Session 啟動讀取保留每次 5 秒、自動重試一次及錯誤時手動重試。
 - Mock Auth 已接入點擊時 Email 格式驗證、全畫面 Loading、原操作 3 秒及最多兩次各 2 秒的唯讀確認。終止 Unknown 停止介面續行並保留原寫入可能結果。原生及正式 Session 恢復仍待驗收。
+- 本輪 Chromium 補驗 Startup 手動恢復、返回 Login 保留 Email、OTP 重發重啟倒數且不寫 Session，以及終止 Unknown 後重新載入已持久化 Mock Session。原生驗收及 P29 Release Blocker 保留。
+
+#### P1-03／P1-04｜Recipe Index 與 Add 迭代
+
+- P1-03 已實作完整清單共用讀取、局部重試、原生下拉更新、空清單提示及 FlatList 尾標。獨立 Chromium 通過無效回應重試、正常 Detail／Edit 零額外讀取及長短清單尾標。原生手勢與返回位置待驗，R10 資料端及 Web 登出確認待產品定案。
+- P1-04 已實作數量欄位限制、草稿捨棄提示、同名確認及新增儲存呈現。獨立 Chromium 通過數量欄位、取消同名不寫入及成功回清單且零額外讀取。原生互動待驗，R05-06 維持待決策。
 
 #### Recipe｜Phase 4 Page Integration
 

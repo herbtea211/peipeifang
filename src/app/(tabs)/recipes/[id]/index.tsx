@@ -14,6 +14,7 @@ import { NavigationBar } from '@/components/ui/navigation-bar';
 import { formatRecipeYieldUnit } from '@/constants/recipe-units';
 import { LayoutSpacing, LightColors, MaxContentWidth, Typography } from '@/constants/theme';
 import { RecipeDetailHandoffContext, useRecipeDetailDestination, type RecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
+import { useRecipeData } from '@/hooks/recipe-data-context';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
 import { RecipeOperationContext } from '@/hooks/recipe-operation-context';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
@@ -76,6 +77,12 @@ export default function RecipeDetail() {
 }
 
 function Detail({ userId, id }: { userId: string; id: string }) {
+  const { readCachedRecipes, replaceRecipes } = useRecipeData();
+  const getCached = useCallback((): RecipeReadResult | undefined => {
+    const cached = readCachedRecipes()?.find((recipe) => recipe.id === id);
+    if (cached) return { status: 'found', recipe: cached };
+  }, [id, readCachedRecipes]);
+  const [initialRecipe] = useState(() => readCachedRecipes()?.find((recipe) => recipe.id === id) ?? null);
   const navigation = useNavigation();
   const focused = useIsFocused();
   const { key } = useRoute();
@@ -84,10 +91,11 @@ function Detail({ userId, id }: { userId: string; id: string }) {
   const { begin, retarget } = useContext(RecipeDetailHandoffContext);
   const { acknowledgedDeletionRoute, acquire, backgroundLocked } = useContext(RecipeOperationContext);
   const current = useRef<{ recipe: Recipe | null; input: string; baseline: number | null }>({
-    recipe: null, input: '', baseline: null,
+    recipe: initialRecipe, input: initialRecipe ? String(initialRecipe.latestQuantity) : '',
+    baseline: initialRecipe?.latestQuantity ?? null,
   });
-  const [recipe, setRecipe] = useState<Recipe | null>(null);
-  const [input, setInput] = useState('');
+  const [recipe, setRecipe] = useState(initialRecipe);
+  const [input, setInput] = useState(() => initialRecipe ? String(initialRecipe.latestQuantity) : '');
   const [invalidMessage, setInvalidMessage] = useState<string>();
   const [scrolled, setScrolled] = useState(false);
   const [phase, setPhase] = useState<DeparturePhase>({ kind: 'idle' });
@@ -123,14 +131,15 @@ function Detail({ userId, id }: { userId: string; id: string }) {
     setRecipe(result.recipe);
     setInvalidMessage(undefined);
   }, []);
-  const { status, read, canInteract } = useRecipePageRead(load, accept);
+  const { status, read, canInteract } = useRecipePageRead(load, accept, { getCached });
   useRecipeDetailDestination(() => !!recipe && canInteract());
   useEffect(() => {
     if (status !== 'ready' || !invalidMessage || !canInteract()) return;
+    replaceRecipes(null);
     retarget({ name: '[id]/index', id }, recipeIndex);
     goBack();
     notify(invalidMessage);
-  }, [canInteract, goBack, id, invalidMessage, notify, retarget, status]);
+  }, [canInteract, goBack, id, invalidMessage, notify, replaceRecipes, retarget, status]);
 
   const requestLeave = useCallback((destination: RecipeDetailDestination | undefined, proceed: () => void) => {
     if (leaving.current || !canInteract()) return;
@@ -229,6 +238,8 @@ function Detail({ userId, id }: { userId: string; id: string }) {
         pending.current = actions;
         setPhase(actions);
       } else {
+        // A quantity receipt can prove historical success without describing the current recipe.
+        if (result === 'saved') replaceRecipes(null);
         if (destination) {
           begin(destination, finish);
           lease.current = undefined;
@@ -239,7 +250,7 @@ function Detail({ userId, id }: { userId: string; id: string }) {
     }
 
     void resolution.initial.then(handle);
-  }, [acquire, begin, canInteract, id, navigation, operationGuard, registerGuard, userId]);
+  }, [acquire, begin, canInteract, id, navigation, operationGuard, registerGuard, replaceRecipes, userId]);
 
   const quantity = parseRecipeQuantity(input);
   const dirty = recipe !== null && input !== String(recipe.latestQuantity);

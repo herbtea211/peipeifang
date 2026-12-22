@@ -4,9 +4,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LayoutSpacing, LightColors, Spacing, Typography } from '@/constants/theme';
 
-export function RecipeErrorScreen({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
+export function RecipeErrorScreen({ retrying, onRetry, embedded = false }: {
+  retrying: boolean; onRetry: () => void; embedded?: boolean;
+}) {
   return (
-    <SafeAreaView style={styles.page}>
+    <SafeAreaView edges={embedded ? [] : undefined} style={[styles.page, embedded && styles.embedded]}>
       <Image source={require('../../assets/images/recipes/read-error.png')} style={styles.image} contentFit="contain" />
       <Text style={styles.message}>
         抱歉～未正常更新，請
@@ -32,6 +34,7 @@ const styles = StyleSheet.create({
     backgroundColor: LightColors.background,
   },
   image: { width: '100%', maxWidth: 352, aspectRatio: 1 },
+  embedded: { paddingTop: LayoutSpacing.lg },
   message: { ...Typography.body, color: LightColors.text, textAlign: 'center', marginTop: -LayoutSpacing.xxl },
   retry: { color: LightColors.primary, textDecorationLine: 'underline' },
 });

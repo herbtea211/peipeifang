@@ -9,11 +9,13 @@ export function useReadRound<T>({
   accept,
   initiallyLoading = false,
   onStart,
+  timeoutMs,
 }: {
   load: () => Promise<T>;
   accept: (value: T) => void;
   initiallyLoading?: boolean;
   onStart?: () => void;
+  timeoutMs?: number | (() => number | undefined);
 }) {
   const [round, setRound] = useState<{ status: ReadRoundStatus; id: number }>({
     status: initiallyLoading ? 'loading' : 'idle',
@@ -49,7 +51,7 @@ export function useReadRound<T>({
     inFlight.current = true;
 
     async function attempt() {
-      const result = await waitForApi(load());
+      const result = await waitForApi(load(), typeof timeoutMs === 'function' ? timeoutMs() : timeoutMs);
       if (result.kind !== 'fulfilled') throw result;
       return result.value;
     }
@@ -70,8 +72,13 @@ export function useReadRound<T>({
     } catch {
       if (id === generation.current) setRound({ status: 'failed', id });
     }
-  }, [accept, load, onStart]);
+  }, [accept, load, onStart, timeoutMs]);
 
+  const reuse = useCallback((value: T) => {
+    const id = ++generation.current;
+    accept(value);
+    setRound({ status: 'ready', id });
+  }, [accept]);
   const getGeneration = useCallback(() => generation.current, []);
-  return { status: round.status, roundId: round.id, start, invalidate, getGeneration };
+  return { status: round.status, roundId: round.id, start, invalidate, getGeneration, reuse };
 }

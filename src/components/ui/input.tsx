@@ -26,6 +26,7 @@ export type InputProps = Pick<
   onRightIconPress?: () => void;
   disabled?: boolean;
   helperText?: string;
+  overlayHelper?: boolean;
   error?: boolean;
 };
 
@@ -35,6 +36,7 @@ export function Input({
   onRightIconPress,
   disabled = false,
   helperText,
+  overlayHelper = false,
   error = false,
   onFocus,
   onBlur,
@@ -85,7 +87,7 @@ export function Input({
         </View>
         {showFocus && <View pointerEvents="none" style={styles.focusBorder} />}
       </View>
-      {!!helperText && <Text style={[styles.helper, error && styles.error]}>{helperText}</Text>}
+      {!!helperText && <Text style={[styles.helper, overlayHelper && styles.overlayHelper, error && styles.error]}>{helperText}</Text>}
     </View>
   );
 }
@@ -133,5 +135,6 @@ const styles = StyleSheet.create({
     marginTop: LayoutSpacing.sm,
     marginHorizontal: LayoutSpacing.lg,
   },
+  overlayHelper: { position: 'absolute', top: '100%', left: 0, right: 0 },
   error: { color: LightColors.error },
 });

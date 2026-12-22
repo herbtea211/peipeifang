@@ -1,30 +1,34 @@
 import { router, useFocusEffect, useNavigation, usePreventRemove, useRoute, type NativeStackNavigationProp } from 'expo-router';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ThemedText } from '@/components/themed-text';
 import { RecipeErrorScreen } from '@/components/recipe-error-screen';
 import { RecipeFields } from '@/components/recipe-fields';
 import { RecipeIngredientList } from '@/components/recipe-ingredient-list';
 import { RecipeIngredientSheet } from '@/components/recipe-ingredient-sheet';
 import { Button } from '@/components/ui/button';
+import { getIconSymbol, Icon } from '@/components/ui/icon';
 import { NavigationBar } from '@/components/ui/navigation-bar';
-import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
+import { BorderRadius, LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
+import { useRecipeData } from '@/hooks/recipe-data-context';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
 import { RecipeDetailHandoffContext } from '@/hooks/recipe-detail-handoff';
 import { RecipeOperationContext } from '@/hooks/recipe-operation-context';
 import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
 import { useOpenBottomSheet } from '@/hooks/use-bottom-sheet';
-import { createRecipe, getRecipe, listRecipes, prepareRecipeCreate, prepareRecipeUpdate, readRecipeResult,
-  recipeFingerprint, RecipeWriteNotStartedError, updateRecipe } from '@/services/mock-recipes';
-import type { IngredientDraft, Recipe, RecipeDraft, RecipeResultOperation } from '@/types/recipe';
+import { createRecipeWithResult, getRecipe, listCompleteRecipes, prepareRecipeCreate, prepareRecipeUpdate, readRecipeResult,
+  recipeFingerprint, RecipeNameChangedError, RecipeWriteNotStartedError, suggestRecipeName, updateRecipe } from '@/services/mock-recipes';
+import type { IngredientDraft, Recipe, RecipeDraft, RecipeReadResult, RecipeResultOperation } from '@/types/recipe';
 import { showAlert, showNativeResultConfirmation } from '@/utils/alert';
 import { waitForApi } from '@/utils/api-wait';
 import { validRecipeDraft } from '@/utils/recipe-validation';
 
 type FormWriteOperation = Extract<RecipeResultOperation, { kind: 'create' | 'update' | 'save-as' }>;
-type WriteResult = { status: 'saved'; id: string } | { status: 'deleted' } | { status: 'refused' };
+type WriteResult = { status: 'saved'; id: string; freshRecipe?: Recipe } |
+  { status: 'deleted' } | { status: 'refused' } | { status: 'name-conflict'; suggestedName: string };
 
 const unknownTitle = '尚未確認操作結果';
 const confirmLabel = '重新確認結果';
@@ -80,6 +84,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   const openSheet = useOpenBottomSheet();
   const { setCopyDestination } = useContext(RecipeEditSnapshot);
   const notify = useContext(RecipeNoticeContext);
+  const { readCachedRecipes, replaceRecipes, upsertRecipe, markRecipeAdded } = useRecipeData();
   const { acknowledgedDeletionRoute, acquire, backgroundLocked, isBackgroundLocked } = useContext(RecipeOperationContext);
   const { begin } = useContext(RecipeDetailHandoffContext);
   const registerTabGuard = useContext(RecipeTabGuardContext);
@@ -95,6 +100,13 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   const [initial] = useState(() => initialDraft(recipe));
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
+  const [savePresentation, setSavePresentation] = useState<'working' | 'success' | null>(null);
+  const [failureNotice, setFailureNotice] = useState(0);
+  useEffect(() => {
+    if (!failureNotice) return;
+    const timer = setTimeout(() => setFailureNotice(0), 2000);
+    return () => clearTimeout(timer);
+  }, [failureNotice]);
   const [confirmAvailable, setConfirmAvailable] = useState(false);
   const [destinationReadFailed, setDestinationReadFailed] = useState(false);
   const [retryingDestination, setRetryingDestination] = useState(false);
@@ -135,11 +147,9 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
     }
     if (!dirty) return false;
     confirmingLeave.current = true;
-    const useAddPrompt = !recipeId && Platform.OS !== 'web';
-    const message = useAddPrompt
-      ? '現在返回將捨棄正在編輯的配方內容，您確定要返回嗎？'
-      : '捨棄配方變更？';
-    showAlert(message, undefined, [
+    const useAddPrompt = !recipeId;
+    showAlert(useAddPrompt ? '' : '捨棄配方變更？',
+      useAddPrompt ? '尚未儲存的配方內容將被捨棄' : undefined, [
       { text: useAddPrompt ? '繼續編輯' : '取消', style: 'cancel', onPress: () => { confirmingLeave.current = false; } },
       { text: useAddPrompt ? '返回' : '捨棄', style: 'destructive', onPress: () => {
         confirmingLeave.current = false;
@@ -244,7 +254,14 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         };
         confirmWrite.current = accept;
         setConfirmAvailable(true);
-        closeNative = showNativeResultConfirmation(canConfirm, accept);
+        if (recipeId) {
+          closeNative = showNativeResultConfirmation(canConfirm, accept);
+        } else {
+          // Let the save overlay dismiss before presenting the existing native prompt.
+          requestAnimationFrame(() => {
+            if (canConfirm()) closeNative = showNativeResultConfirmation(canConfirm, accept);
+          });
+        }
       }
     });
   }
@@ -298,16 +315,27 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   }
 
   async function readDestination(targetId?: string): Promise<'ready' | 'invalid' | undefined> {
-    const load = (): Promise<'ready' | 'invalid'> => targetId
-      ? getRecipe(userId, targetId).then(({ status }) => status === 'found' ? 'ready' : 'invalid')
-      : listRecipes(userId).then(() => 'ready' as const);
+    const load = (): Promise<RecipeReadResult | Recipe[]> => targetId
+      ? getRecipe(userId, targetId) : listCompleteRecipes(userId);
 
     while (mounted.current) {
       let result = await waitForApi(load());
       if (!mounted.current) return;
       if (result.kind !== 'fulfilled') result = await waitForApi(load());
       if (!mounted.current) return;
-      if (result.kind === 'fulfilled') return result.value;
+      if (result.kind === 'fulfilled') {
+        if (Array.isArray(result.value)) {
+          replaceRecipes(result.value);
+          return 'ready';
+        }
+        if (result.value.status === 'found') {
+          upsertRecipe(result.value.recipe);
+          return 'ready';
+        }
+        const cached = readCachedRecipes();
+        if (cached) replaceRecipes(cached.filter(({ id }) => id !== targetId));
+        return 'invalid';
+      }
 
       setDestinationReadFailed(true);
       setRetryingDestination(false);
@@ -340,6 +368,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
     try {
       let saved = false;
       let copiedId: string | undefined;
+      let freshRecipe: Recipe | undefined;
       if (recipeId && !attempt.copy) {
         const prepared = await run(() => prepareRecipeUpdate(userId, recipeId, attempt.key, draft));
         if (!mounted.current) return;
@@ -376,32 +405,70 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
           ...draft,
           ingredients: draft.ingredients.map((item, index) => ({ ...item, id: `${creation.key}-${index}` })),
         } : draft;
-        const prepared = await run(() => prepareRecipeCreate(userId, creation.key, createDraft, recipeId));
+        const cached = recipeId ? null : readCachedRecipes();
+        const requestedName = createDraft.name.trim();
+        const prepared = cached === null
+          ? await run(() => prepareRecipeCreate(userId, creation.key, createDraft, recipeId))
+          : { name: suggestRecipeName(cached, requestedName), completed: undefined };
         if (!mounted.current) return;
         if (!prepared.completed) {
-          if (prepared.name !== createDraft.name.trim() && creation.approvedName !== prepared.name) {
-            if (!await confirmDuplicate(prepared.name)) {
-              if (attempt.copy) operation.current = null;
-              return;
+          const identity: FormWriteOperation = { key: creation.key, fingerprint: recipeFingerprint(createDraft),
+            ...(recipeId ? { kind: 'save-as', sourceId: recipeId } : { kind: 'create' }) };
+          let name = prepared.name;
+          let needsApproval = name !== requestedName;
+          while (mounted.current) {
+            if (needsApproval && creation.approvedName !== name) {
+              if (!await confirmDuplicate(name) || !mounted.current) {
+                if (attempt.copy) operation.current = null;
+                return;
+              }
+              creation.approvedName = name;
             }
-            if (!mounted.current) return;
-            creation.approvedName = prepared.name;
+            if (!recipeId) {
+              setFailureNotice(0);
+              setSavePresentation('working');
+            }
+            const created = await write(identity,
+              createRecipeWithResult(userId, creation.key, createDraft, name, recipeId).then(
+                (result) => ({
+                  status: 'saved' as const, id: result.recipe.id,
+                  freshRecipe: result.replayed ? undefined : result.recipe,
+                }),
+                (error: unknown) => {
+                  if (!recipeId && error instanceof RecipeNameChangedError) {
+                    return { status: 'name-conflict' as const, suggestedName: error.suggestedName };
+                  }
+                  throw error;
+                },
+              ));
+            if (!mounted.current || !created) return;
+            if (created.status === 'name-conflict') {
+              setSavePresentation(null);
+              creation.approvedName = undefined;
+              name = created.suggestedName;
+              needsApproval = true;
+              continue;
+            }
+            if (created.status !== 'saved') throw new Error('Recipe create refused');
+            freshRecipe = recipeId ? undefined : created.freshRecipe;
+            if (recipeId) copiedId = created.id;
+            break;
           }
-          const identity = { key: creation.key, fingerprint: recipeFingerprint(createDraft) };
-          const created = await write(
-            recipeId ? { ...identity, kind: 'save-as', sourceId: recipeId } : { ...identity, kind: 'create' },
-            createRecipe(userId, creation.key, createDraft, prepared.name, recipeId).then(({ id }) => ({ status: 'saved', id })),
-          );
-          if (!mounted.current || !created) return;
-          if (created.status !== 'saved') throw new Error('Recipe create refused');
-          if (recipeId) copiedId = created.id;
         } else if (recipeId) {
           copiedId = prepared.completed.id;
         }
       }
       if (!mounted.current) return;
-      const destination = await readDestination(copiedId ?? recipeId);
+      const destination = freshRecipe ? 'ready' : await readDestination(copiedId ?? recipeId);
       if (!mounted.current || !destination) return;
+      if (!recipeId) {
+        if (freshRecipe) upsertRecipe(freshRecipe);
+        if (destination === 'ready') markRecipeAdded();
+        setSavePresentation('success');
+        await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        if (!mounted.current) return;
+        setSavePresentation(null);
+      }
       setDeparting(true);
       const targetId = destination === 'invalid' ? undefined : copiedId ?? recipeId;
       begin(targetId ? { name: '[id]/index', id: targetId } : { name: 'index' }, finish);
@@ -435,11 +502,17 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         returnToRecipe();
       }
     } catch {
-      if (mounted.current) setFailed(true);
+      if (mounted.current) {
+        if (recipeId) setFailed(true);
+        else setFailureNotice((previous) => previous + 1);
+      }
     } finally {
       if (!handedOff) {
         pending.current = false;
-        if (mounted.current) setSaving(false);
+        if (mounted.current) {
+          setSaving(false);
+          setSavePresentation(null);
+        }
         finish();
         if (lease.current === finish) lease.current = undefined;
       }
@@ -478,7 +551,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         rightIcon="check"
         rightIconAccessibilityLabel="儲存配方"
         rightIconDisabled={locked || dragging || !valid || (!!recipeId && !dirty)}
-        rightLoading={saving}
+        rightLoading={!!recipeId && saving}
         rightAction={confirmAvailable ? (
           <Button label={confirmLabel} level="secondary" showRightIcon={false} onPress={() => confirmWrite.current?.()} />
         ) : undefined}
@@ -509,6 +582,26 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
           onMove={moveIngredient}
         />
       </ScrollView>
+      {failureNotice > 0 && (
+        <View pointerEvents="none" style={styles.failureNotice}>
+          <ThemedText accessibilityLiveRegion="polite">儲存失敗請重試</ThemedText>
+        </View>
+      )}
+      {savePresentation && !confirmAvailable && (
+        <Modal transparent presentationStyle="overFullScreen" statusBarTranslucent navigationBarTranslucent
+          onRequestClose={() => {}}>
+          <View style={styles.overlay} accessibilityViewIsModal>
+            <View style={styles.panel} accessible accessibilityRole={savePresentation === 'success' ? 'alert' : 'progressbar'}>
+              {savePresentation === 'success' ? (
+                <View style={styles.successIcon}>
+                  <Icon symbol={getIconSymbol('check')!} size={25} color={LightColors.surface} />
+                </View>
+              ) : <ActivityIndicator size="large" color={LightColors.primary} />}
+              <ThemedText>{savePresentation === 'success' ? '儲存成功' : 'Loading...'}</ThemedText>
+            </View>
+          </View>
+        </Modal>
+      )}
     </SafeAreaView>
   );
 }
@@ -519,5 +612,13 @@ const styles = StyleSheet.create({
     width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center',
     paddingHorizontal: LayoutSpacing.lg, paddingBottom: LayoutSpacing.xxl, gap: LayoutSpacing.lg,
   },
+  overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(28, 28, 30, 0.32)' },
+  panel: { width: 128, minHeight: 128, alignItems: 'center', justifyContent: 'center', gap: LayoutSpacing.sm,
+    borderRadius: BorderRadius.xl, backgroundColor: LightColors.surface },
+  successIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19,
+    backgroundColor: '#23A954' },
+  failureNotice: { position: 'absolute', bottom: LayoutSpacing.xl, alignSelf: 'center',
+    paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.sm,
+    borderRadius: BorderRadius.xl, backgroundColor: LightColors.surface },
   add: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: LayoutSpacing.xxl },
 });

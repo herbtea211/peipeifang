@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { NotifyRecipe } from '@/hooks/recipe-notice-context';
 import { readRecipeIndexAfterDeletion } from '@/services/mock-recipes';
 import { observeRecipeDeletion, publishRecipeDeletionNotice } from '@/services/recipe-deletion-result';
-import type { RecipeDeletionOperation } from '@/types/recipe';
+import type { Recipe, RecipeDeletionOperation } from '@/types/recipe';
 import { waitForApi } from '@/utils/api-wait';
 
 export type BackgroundDeletionRecovery =
@@ -15,7 +15,7 @@ type OpenDeletionTarget = {
   returnToIndex: () => Promise<void>;
 };
 
-export function useBackgroundRecipeDeletion(userId: string, notify: NotifyRecipe) {
+export function useBackgroundRecipeDeletion(userId: string, notify: NotifyRecipe, replaceRecipes: (recipes: Recipe[]) => void) {
   const active = useRef(false);
   const locked = useRef(false);
   const cancelPrompt = useRef<(() => void) | undefined>(undefined);
@@ -115,10 +115,11 @@ export function useBackgroundRecipeDeletion(userId: string, notify: NotifyRecipe
         after = latest.value;
       }
     }
+    replaceRecipes(after.recipes);
     release();
     publishRecipeDeletionNotice(notify, operation,
       result.status === 'confirmed-success' ? 'success' : 'failure', after, retried, resume);
-  }, [notify, userId]);
+  }, [notify, replaceRecipes, userId]);
 
   return { backgroundLocked, isBackgroundLocked, recovery, run };
 }

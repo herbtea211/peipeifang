@@ -40,7 +40,9 @@
 | Recipe Snapshot | completedDeletions | 操作鍵對配方 ID、動作及起始代次的對照 | 舊快照可省略 | 和配方狀態一併保存，已完成動作不再次寫入 |
 | Recipe Snapshot | completedQuantities | 操作鍵對配方 ID、單位、份量代次及數量的對照 | 舊快照可省略 | 與份量更新一起保存。同鍵回放只證明該次操作曾成功 |
 | Recipe | quantityRevision | number | 舊快照預設 0 | 製成單位變更或軟刪除成功時，在同一寫入內遞增 |
-| Recipe Snapshot | recipes | (Recipe 或 RecipeIndexEntry)[] | 必填 | Index 相容舊清單資料。Detail 僅接受完整配方，驗證擁有者、原始與最新數量、固定單位、材料 ID、歸屬及排序，舊清單資料不補造 |
+| Recipe Snapshot | recipes | (Recipe 或 RecipeIndexEntry)[] | 必填 | 儲存層相容舊清單資料。P1-03 Index 正常讀取僅發布該帳號全部有效完整配方；缺欄位走讀取失敗。完整驗證涵蓋擁有者、原始與最新數量、固定單位、材料 ID、歸屬及排序 |
+
+P1-03 Index、Detail、Edit 共用單一 Session 的已驗證完整配方；有效空清單與尚未讀取分開。P1-04 新增寫入的原呼叫明確成功時回傳實際儲存的完整配方，可直接更新共用清單。冪等回放與唯讀收據只證明歷史成功，須依既有結果確認流程取得目前有效資料。
 
 ## 頁面資料需求
 
@@ -51,8 +53,8 @@
 | Verify | 驗證中 Email、OTP 與期限 | 重發 Challenge，保存 Session 後標記已使用 | Email → Challenge → User | 工作區 Auth 測試 |
 | Recipe Index | Mock Session、使用者的 Recipe 快照 | 確認刪除或操作復原時更新快照 | User → Recipes | Chromium 驗證隔離、排序、過濾、重整及錯誤重試 |
 | Add／材料 Sheet | 使用者快照及記憶體 Draft | 確認儲存時更新單一快照 | Recipe → Ingredients；操作鍵 → Recipe | Chromium 與故障注入驗證 |
-| Edit／另存 | 以使用者及配方 ID 讀取完整原始配方 | 確認儲存後整筆更新或建立新記錄 | Recipe → Ingredients；操作鍵 → Recipe | Chromium 與 Mock 故障注入；與配方規格 §06 的 Detail 快照策略差異留 P1-06 核對 |
-| Recipe Detail | 依 User ID、Recipe ID 讀取完整配方及排序 | 可控離開意圖前以唯一識別有條件更新 latestQuantity 及收據 | Recipe → Ingredients；份量操作鍵 → Recipe | Chromium 與服務故障注入驗證 |
+| Edit／另存 | 共用完整原始配方；直達或缺漏時依使用者及配方 ID 例外讀取 | 確認儲存後整筆更新或建立新記錄 | Recipe → Ingredients；操作鍵 → Recipe | Chromium 核對正常入口；寫入與例外另驗 |
+| Recipe Detail | 依 Recipe ID 使用共用完整配方及排序；直達或缺漏時依 User ID、Recipe ID 例外讀取 | 可控離開意圖前以唯一識別有條件更新 latestQuantity 及收據 | Recipe → Ingredients；份量操作鍵 → Recipe | Chromium 與服務故障注入驗證 |
 
 ## 已確認的資料關聯
 

@@ -6,6 +6,7 @@ import { RecipeBackgroundRecovery } from '@/components/recipe-background-recover
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { LightColors, Typography } from '@/constants/theme';
 import { RecipeDetailHandoffContext, type RecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
+import { RecipeDataProvider, useRecipeData } from '@/hooks/recipe-data-context';
 import { RecipeNoticeContext, type NotifyRecipe } from '@/hooks/recipe-notice-context';
 import { RecipeOperationContext, type StartIndexDeletion } from '@/hooks/recipe-operation-context';
 import { createRecipeOperationQueue } from '@/hooks/recipe-operation-queue';
@@ -17,10 +18,15 @@ import type { RecipeDeletionOperation } from '@/types/recipe';
 
 export default function MainTabsLayout() {
   const userId = useAuth().session?.user.id;
-  return userId ? <UserTabs key={userId} userId={userId} /> : null;
+  return userId ? (
+    <RecipeDataProvider key={userId} userId={userId}>
+      <UserTabs userId={userId} />
+    </RecipeDataProvider>
+  ) : null;
 }
 
 function UserTabs({ userId }: { userId: string }) {
+  const { replaceRecipes } = useRecipeData();
   const navigation = useNavigationContainerRef();
   const getCurrentRoute = useCallback(() => navigation.getCurrentRoute() as
     { key: string; name: string; params?: { id?: unknown } } | undefined, [navigation]);
@@ -47,7 +53,7 @@ function UserTabs({ userId }: { userId: string }) {
       },
     });
   }, []);
-  const { backgroundLocked, isBackgroundLocked, recovery, run } = useBackgroundRecipeDeletion(userId, notify);
+  const { backgroundLocked, isBackgroundLocked, recovery, run } = useBackgroundRecipeDeletion(userId, notify, replaceRecipes);
   const [sheet, setSheet] = useState<{ content: ReactNode; options?: BottomSheetOptions } | null>(null);
   const sheetBlocked = useRef(false);
 
@@ -60,7 +66,7 @@ function UserTabs({ userId }: { userId: string }) {
   const readGuard = useRef<RecipeTabGuard | null>(null);
   const handoff = useRef<{ destination: RecipeDetailDestination; finish?: () => void } | null>(null);
   const isSystemBackBlocked = useCallback(() => (
-    sheetBlocked.current || readGuard.current !== null || handoff.current !== null || isBackgroundLocked()
+    sheetBlocked.current || !!readGuard.current?.(() => {}) || handoff.current !== null || isBackgroundLocked()
   ), [isBackgroundLocked]);
   const [deletionExit, setDeletionExit] = useState<{ key: string; finish: () => void } | null>(null);
   const ready = useCallback(() => active.current && !sheetBlocked.current && !readGuard.current && !handoff.current, []);
@@ -123,12 +129,13 @@ function UserTabs({ userId }: { userId: string }) {
         route.params?.id === identity.id ? {
           isCurrent: () => getCurrentRoute()?.key === route.key,
           returnToIndex: () => new Promise<void>((finishExit) => {
+            replaceRecipes(null);
             setDeletionExit({ key: route.key, finish: finishExit });
           }),
         } : undefined;
       void run(identity, retried, finish, (next, retry) => enqueue(next, retry, startIndex), openTarget);
     });
-  }, [getCurrentRoute, queue, run]);
+  }, [getCurrentRoute, queue, replaceRecipes, run]);
 
   return (
     <RecipeOperationContext.Provider value={{ acquire: queue.acquire, enqueueDeletion,

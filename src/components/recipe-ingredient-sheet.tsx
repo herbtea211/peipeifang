@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { RecipeFields } from '@/components/recipe-fields';
 import { NavigationBar } from '@/components/ui/navigation-bar';
@@ -18,7 +18,7 @@ export function RecipeIngredientSheet({ initial, editing, addingRecipe = false, 
 }) {
   const [fields, setFields] = useState(initial);
   const ingredientLabel = addingRecipe ? '原料' : '材料';
-  const useAddPrompt = addingRecipe && !editing && Platform.OS !== 'web';
+  const useAddPrompt = addingRecipe;
   const dirty = fields.name !== initial.name || fields.quantity !== initial.quantity || fields.unit !== initial.unit;
 
   const requestClose = useCallback(() => {
@@ -26,10 +26,8 @@ export function RecipeIngredientSheet({ initial, editing, addingRecipe = false, 
       close();
       return;
     }
-    const message = useAddPrompt
-      ? '現在關閉將捨棄正在編輯的配方內容，您確定要關閉嗎？'
-      : '捨棄材料變更？';
-    showAlert(message, undefined, [
+    showAlert(useAddPrompt ? '' : '捨棄材料變更？',
+      useAddPrompt ? '尚未確認的原料內容將被捨棄' : undefined, [
       { text: useAddPrompt ? '繼續編輯' : '取消', style: 'cancel' },
       { text: useAddPrompt ? '關閉' : '捨棄', style: 'destructive', onPress: close },
     ]);

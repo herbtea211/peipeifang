@@ -1,17 +1,17 @@
-import { Image } from 'expo-image';
 import { router, useIsFocused, usePreventRemove } from 'expo-router';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RecipeErrorScreen } from '@/components/recipe-error-screen';
 import { RecipeSkeleton } from '@/components/recipe-skeleton';
 import { Button } from '@/components/ui/button';
-import { ListGroup } from '@/components/ui/list-group';
+import { RecipeIndexList } from '@/components/recipe-index-list';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
 import { useAndroidRootBack } from '@/hooks/use-android-root-back';
 import { useRecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
+import { useRecipeData } from '@/hooks/recipe-data-context';
 import { RecipeEditSnapshot } from '@/hooks/recipe-edit-snapshot';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
@@ -19,7 +19,8 @@ import { RecipeOperationContext } from '@/hooks/recipe-operation-context';
 import { useAuth } from '@/hooks/use-auth';
 import { BottomSheetContext } from '@/hooks/use-bottom-sheet';
 import { useRecipePageRead } from '@/hooks/use-recipe-page-read';
-import { listRecipes, readRecipeIndexAfterDeletion } from '@/services/mock-recipes';
+import { useRecipeRefresh } from '@/hooks/use-recipe-refresh';
+import { listCompleteRecipes, readRecipeIndexAfterDeletion } from '@/services/mock-recipes';
 import { observeRecipeDeletion, publishRecipeDeletionNotice } from '@/services/recipe-deletion-result';
 import type { RecipeDeletionOperation, RecipeIndexEntry } from '@/types/recipe';
 import { showAlert, showNativeResultConfirmation } from '@/utils/alert';
@@ -39,7 +40,7 @@ export default function RecipesIndex() {
 function RecipeList({ userId }: { userId: string }) {
   const focused = useIsFocused();
   const { copyDestination, setCopyDestination } = useContext(RecipeEditSnapshot);
-  const [recipes, setRecipes] = useState<RecipeIndexEntry[]>([]);
+  const { recipes, readCachedRecipes, replaceRecipes, addedRecipeVersion } = useRecipeData();
   const mutation = useRef<DeletionMutation | null>(null);
   const [operationState, setOperationState] = useState<'idle' | 'busy' | 'confirm' | 'reading'>('idle');
   const [completedRead, setCompletedRead] = useState<(Awaited<ReturnType<typeof readRecipeIndexAfterDeletion>> & { operation: RecipeDeletionOperation }) | null>(null);
@@ -51,15 +52,24 @@ function RecipeList({ userId }: { userId: string }) {
       const result = await readRecipeIndexAfterDeletion(userId, current.operation);
       return { ...result, operation: current.operation };
     }
-    return { recipes: await listRecipes(userId) };
+    return { recipes: await listCompleteRecipes(userId) };
   }, [userId]);
+  const getCached = useCallback(() => {
+    if (mutation.current) return;
+    const cached = readCachedRecipes();
+    if (cached !== null) return { recipes: cached };
+  }, [readCachedRecipes]);
+  const allowInitialNavigation = useCallback(() => !mutation.current && readCachedRecipes() === null, [readCachedRecipes]);
+  const readTimeout = useCallback(() => mutation.current ? undefined : 3000, []);
   const accept = useCallback((result: Awaited<ReturnType<typeof load>>) => {
-    setRecipes(result.recipes);
+    replaceRecipes(result.recipes);
     if ('operation' in result && result.operation) {
       setCompletedRead(result);
     }
-  }, []);
-  const { status, read, canInteract, isPageReady } = useRecipePageRead(load, accept);
+  }, [replaceRecipes]);
+  const { status, read, canInteract, isPageReady } = useRecipePageRead(load, accept, {
+    getCached, timeoutMs: readTimeout, allowInitialNavigation,
+  });
   useRecipeDetailDestination(isPageReady);
   const registerGuard = useContext(RecipeTabGuardContext);
   const copyHandoff = focused && copyDestination !== null;
@@ -82,6 +92,8 @@ function RecipeList({ userId }: { userId: string }) {
   const notify = useContext(RecipeNoticeContext);
   const sheetVisible = useContext(BottomSheetContext)?.visible;
   const { acquire, backgroundLocked, enqueueDeletion, isSystemBackBlocked } = useContext(RecipeOperationContext);
+  const loadRefresh = useCallback(() => listCompleteRecipes(userId), [userId]);
+  const refresh = useRecipeRefresh(loadRefresh, replaceRecipes, acquire);
   const active = useRef(false);
   const confirmingDelete = useRef<(() => void) | undefined>(undefined);
   const indexAvailable = useRef(false);
@@ -89,7 +101,7 @@ function RecipeList({ userId }: { userId: string }) {
   const queueReady = useCallback(() =>
     active.current && indexAvailable.current && canInteract() && !confirmingDelete.current, [canInteract]);
   const [scrolled, setScrolled] = useState(false);
-  useAndroidRootBack(() => !canInteract() || isSystemBackBlocked() || copyHandoff ||
+  useAndroidRootBack(() => (!canInteract() && !allowInitialNavigation()) || isSystemBackBlocked() || copyHandoff ||
     operationState !== 'idle' || mutation.current !== null || confirmingDelete.current !== undefined);
 
   useLayoutEffect(() => {
@@ -252,7 +264,9 @@ function RecipeList({ userId }: { userId: string }) {
     ], Platform.OS === 'android' ? { cancelable: true, onDismiss: () => { if (finish()) release(); } } : undefined);
   }
 
-  if (status === 'failed') return <RecipeErrorScreen retrying={false} onRetry={() => void read()} />;
+  if (status === 'failed' && !allowInitialNavigation()) {
+    return <RecipeErrorScreen retrying={false} onRetry={() => void read()} />;
+  }
 
   const canUseList = operationState === 'idle' && !backgroundLocked;
   return (
@@ -262,8 +276,10 @@ function RecipeList({ userId }: { userId: string }) {
         rightIcon="plus"
         rightIconAccessibilityLabel="新增配方"
         scrollY={scrolled ? 1 : 0}
-        rightIconDisabled={status !== 'ready' || copyHandoff || !canUseList}
-        onRightIconPress={() => { if (!copyHandoff && !mutation.current && canInteract()) router.push('/recipes/add'); }}
+        rightIconDisabled={status !== 'ready' || copyHandoff || !canUseList || refresh.refreshing}
+        onRightIconPress={() => {
+          if (!copyHandoff && !mutation.current && !refresh.isRefreshing() && canInteract()) router.push('/recipes/add');
+        }}
       />
       {operationState === 'confirm' ? (
         <View style={styles.confirmation}>
@@ -272,27 +288,42 @@ function RecipeList({ userId }: { userId: string }) {
       ) : operationState === 'busy' ? (
         <ActivityIndicator accessibilityLabel="確認操作結果中" color={LightColors.primary} />
       ) : null}
-      {status === 'loading' || copyHandoff ? (
+      {status === 'failed' ? (
+        <RecipeErrorScreen embedded retrying={false} onRetry={() => void read()} />
+      ) : status === 'loading' || copyHandoff ? (
         <View style={styles.list}>
           <RecipeSkeleton page="index" />
         </View>
-      ) : recipes.length === 0 ? (
-        <Image source={require('../../../../assets/images/recipes/empty.png')} style={styles.empty} contentFit="contain" />
       ) : (
-        <ScrollView
+        <RecipeIndexList
+          addedRecipeVersion={addedRecipeVersion}
           scrollEnabled={canUseList}
-          pointerEvents={canUseList ? 'auto' : 'none'}
-          contentContainerStyle={styles.list}
+          refreshControl={Platform.OS !== 'web' ? (
+            <RefreshControl
+              refreshing={refresh.refreshing}
+              enabled={canUseList}
+              colors={[LightColors.primary]}
+              tintColor={LightColors.primary}
+              onRefresh={() => {
+                if (queueReady() && status === 'ready' && !mutation.current) refresh.refresh();
+              }}
+            />
+          ) : undefined}
           onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
-          scrollEventThrottle={16}>
-          <ListGroup items={recipes.map((recipe) => ({
-            id: recipe.id,
-            label: recipe.name,
-            onDelete: canUseList ? () => confirmDelete(recipe) : undefined,
-            rightIcon: 'chevron-right',
-            onPress: canUseList ? () => { if (!mutation.current && canInteract()) router.push({ pathname: '/recipes/[id]', params: { id: recipe.id } }); } : undefined,
-          }))} />
-        </ScrollView>
+          items={(recipes ?? []).map((recipe) => ({
+              id: recipe.id,
+              label: recipe.name,
+              onDelete: canUseList && !refresh.refreshing ? () => confirmDelete(recipe) : undefined,
+              rightIcon: 'chevron-right',
+              onPress: canUseList ? () => {
+                if (mutation.current || !canInteract()) return;
+                refresh.cancel();
+                if (canInteract() && readCachedRecipes()?.some(({ id }) => id === recipe.id)) {
+                  router.push({ pathname: '/recipes/[id]', params: { id: recipe.id } });
+                }
+              } : undefined,
+          }))}
+        />
       )}
     </SafeAreaView>
   );
@@ -301,7 +332,6 @@ function RecipeList({ userId }: { userId: string }) {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: LightColors.background },
   confirmation: { alignItems: 'center', paddingBottom: LayoutSpacing.sm },
-  empty: { alignSelf: 'center', width: '100%', maxWidth: 304, aspectRatio: 1, marginTop: LayoutSpacing.md },
   list: {
     alignSelf: 'center',
     width: '100%',
