@@ -277,8 +277,8 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
     if (initialWait.kind === 'fulfilled') return initialWait.value;
 
     function withoutLateData(terminal: WriteResult) {
-      // A late Edit acknowledgement still needs the existing current-data confirmation.
-      return identity.kind === 'update' && terminal.status === 'saved'
+      // After the initial wait, a success only establishes that the original write completed.
+      return terminal.status === 'saved'
         ? { status: terminal.status, id: terminal.id } : terminal;
     }
 

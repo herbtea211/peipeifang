@@ -112,6 +112,12 @@
 - 前景原生清單的復原只在完整成功回應及清單代次均有效時直接更新。刪除、Web、背景與歷史結果保留目前資料確認。自動測試涵蓋晚到回應、重播、不完整資料、FIFO 等待與跨 Session 失效。iOS／Android 實機維持 Not Verified。
 - 獨立 Chromium 驗證取消刪除不寫入、等待刪除時封鎖採購 Tab、Web 復原保留在確認讀取期間出現的新配方，以及從復原後的清單開啟 Detail 不額外讀取。
 
+#### P1 剩餘問題
+
+- P29 故障注入再次重現永久寫入阻塞登出及後續寫入，以及清理失敗後新執行環境讀到失效 Session。原定正式 Auth 驗收及 Release Blocker 保留。
+- R05-06 的新增晚到回應改為讀取目前配方清單。Chromium 注入延遲回應及同時更新，確認僅一筆寫入並顯示最新配方。Unknown 的等待、輪次及終止行為仍待定案。
+- R10 的 Mock 登出清除與登入共用同一寫入佇列。清除結果不明後的 Session 與操作安全規則，以及 Web 確認仍待定案，登出 UI 尚未接線。
+
 #### Recipe｜Phase 4 Page Integration
 
 延續既有 UI First 循環。產品規格見 [RECIPE_SPEC.md](./RECIPE_SPEC.md)，逐圖對照、R01 評估及各任務的依賴、驗收、回歸與真機測試見 [R01 Review Report](./RECIPE_R01_REVIEW.md)。
