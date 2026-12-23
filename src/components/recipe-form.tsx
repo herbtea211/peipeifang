@@ -254,14 +254,10 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         };
         confirmWrite.current = accept;
         setConfirmAvailable(true);
-        if (recipeId) {
-          closeNative = showNativeResultConfirmation(canConfirm, accept);
-        } else {
-          // Let the save overlay dismiss before presenting the existing native prompt.
-          requestAnimationFrame(() => {
-            if (canConfirm()) closeNative = showNativeResultConfirmation(canConfirm, accept);
-          });
-        }
+        // Let the save overlay dismiss before presenting the existing native prompt.
+        requestAnimationFrame(() => {
+          if (canConfirm()) closeNative = showNativeResultConfirmation(canConfirm, accept);
+        });
       }
     });
   }
@@ -280,9 +276,15 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
     if (!mounted.current) return;
     if (initialWait.kind === 'fulfilled') return initialWait.value;
 
+    function withoutLateData(terminal: WriteResult) {
+      // A late Edit acknowledgement still needs the existing current-data confirmation.
+      return identity.kind === 'update' && terminal.status === 'saved'
+        ? { status: terminal.status, id: terminal.id } : terminal;
+    }
+
     async function confirmResult(): Promise<WriteResult | undefined> {
       const beforeLookup = evidence.terminal;
-      if (beforeLookup && beforeLookup.status !== 'refused') return beforeLookup;
+      if (beforeLookup && beforeLookup.status !== 'refused') return withoutLateData(beforeLookup);
 
       // Each confirmation owns one wait window. Storage reads cannot be cancelled,
       // but a timed-out read has no path to update the evidence or advance the form.
@@ -298,7 +300,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         }
         return { status: 'saved', id: recipeId };
       }
-      if (terminal && (terminal.status !== 'refused' || checked.kind === 'fulfilled')) return terminal;
+      if (terminal && (terminal.status !== 'refused' || checked.kind === 'fulfilled')) return withoutLateData(terminal);
     }
 
     if (initialWait.kind === 'rejected' && initialWait.error instanceof RecipeWriteNotStartedError) {
@@ -377,14 +379,26 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
             if (!await confirmDuplicate(prepared.name) || !mounted.current) return;
             attempt.approvedName = prepared.name;
           }
+          setFailureNotice(0);
+          setSavePresentation('working');
           const result = await write(
             { kind: 'update', id: recipeId, key: attempt.key, fingerprint },
-            updateRecipe(userId, recipeId, attempt.key, draft, prepared.name).then((status) =>
-              status === 'saved' ? { status, id: recipeId } : { status }),
+            updateRecipe(userId, recipeId, attempt.key, draft, prepared.name).then((updated) => {
+              if (updated.status === 'saved') return { status: 'saved', id: recipeId, freshRecipe: updated.recipe };
+              if (updated.status === 'replayed') return { status: 'saved', id: recipeId };
+              return { status: 'deleted' };
+            }),
           );
           if (!mounted.current || !result) return;
           if (result.status === 'refused') throw new Error('Recipe update refused');
           saved = result.status === 'saved';
+          if (result.status === 'saved' && readCachedRecipes() !== null) freshRecipe = result.freshRecipe;
+          if (!saved) {
+            setSavePresentation(null);
+            if (Platform.OS !== 'web') {
+              await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+            }
+          }
         } else {
           saved = prepared.status === 'saved';
         }
@@ -461,11 +475,17 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
       if (!mounted.current) return;
       const destination = freshRecipe ? 'ready' : await readDestination(copiedId ?? recipeId);
       if (!mounted.current || !destination) return;
+      if (freshRecipe) upsertRecipe(freshRecipe);
       if (!recipeId) {
-        if (freshRecipe) upsertRecipe(freshRecipe);
         if (destination === 'ready') markRecipeAdded();
         setSavePresentation('success');
         await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        if (!mounted.current) return;
+        setSavePresentation(null);
+      } else if (!copiedId && destination === 'ready') {
+        setSavePresentation('success');
+        // Give the confirmation a paint without using the Add flow's fixed delay.
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         if (!mounted.current) return;
         setSavePresentation(null);
       }
@@ -503,7 +523,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
       }
     } catch {
       if (mounted.current) {
-        if (recipeId) setFailed(true);
+        if (recipeId && attempt.copy) setFailed(true);
         else setFailureNotice((previous) => previous + 1);
       }
     } finally {
@@ -551,7 +571,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         rightIcon="check"
         rightIconAccessibilityLabel="儲存配方"
         rightIconDisabled={locked || dragging || !valid || (!!recipeId && !dirty)}
-        rightLoading={!!recipeId && saving}
+        rightLoading={!!recipeId && saving && !savePresentation}
         rightAction={confirmAvailable ? (
           <Button label={confirmLabel} level="secondary" showRightIcon={false} onPress={() => confirmWrite.current?.()} />
         ) : undefined}

@@ -69,7 +69,8 @@
 - P1-03 的正常入口從同一帳號的共用完整配方建立 Edit Draft。直達或缺少對應的完整資料時，才依 User ID、Recipe ID 讀取原始配方並等待目的頁就緒。R07-3 的正常入口額外讀取屬歷史基準。
 - P05：尚未取得有效原始配方時，直接進入不存在、已刪除或無權存取的 Edit URL，移除無效 Edit 路由並返回 Index。Index 取得焦點後重讀，統一通知「無法開啟此配方」。Android 用既有 Snackbar Long，iOS／Web 用既有單鍵 Alert。無重試、復原或另存入口，不揭露配方存在狀態或其他使用者資料。一般 I/O 失敗依 P09。已取得有效 Draft 後仍依下列 Save As 規則。
 - 儲存需 dirty 且全部有效；恢復原始即 Disabled。
-- 成功更新完整配方及材料，保留配方 ID、建立時間，返回 Detail 重讀，不額外成功通知。
+- 一般編輯明確成功時保留配方 ID、建立時間及清單排序，以寫入回傳的完整資料更新共用來源，顯示確認後返回 Detail，無額外讀取。結果確認、冪等重播或目的資料缺漏時保留既有讀取防護。
+- 明確失敗解除儲存鎖，原表單保留全部草稿，並顯示「儲存失敗請重試」。結果未確認時沿用既有操作識別與確認流程。
 - 修改 originalQuantity 但單位不變：保留 latestQuantity（例如原始 4→5、最新 10 維持 10）。單位變更：latestQuantity 重設為編輯後 originalQuantity；舊換算請求不得覆蓋重設值。
 - 取消：無變更直接返回，有變更確認；取消離開保留 Draft，確認離開捨棄。
 - 儲存發現配方已被其他裝置刪除：停止更新、保留 Draft，Alert 建議文字「此配方已被刪除，是否另存為新配方？」取消停留 Edit、可再編輯／儲存、不修改 DB。確認沿用 Add 驗證與重名規則，新配方 ID、新材料 ID、新建立時間、latestQuantity = originalQuantity，舊配方維持 Soft Delete；成功進入新 Detail，移除舊 Detail／Edit stack。

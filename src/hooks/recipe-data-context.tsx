@@ -27,8 +27,10 @@ export function RecipeDataProvider({ children, userId }: { children: ReactNode; 
   const upsertRecipe = useCallback((recipe: Recipe) => {
     const currentRecipes = current.current;
     if (!currentRecipes || recipe.userId !== userId || recipe.deletedAt !== null) return;
-    replaceRecipes([...currentRecipes.filter(({ id }) => id !== recipe.id), recipe]
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+    const next = currentRecipes.some(({ id }) => id === recipe.id)
+      ? currentRecipes.map((current) => current.id === recipe.id ? recipe : current)
+      : [...currentRecipes, recipe];
+    replaceRecipes(next.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
   }, [replaceRecipes, userId]);
 
   return (

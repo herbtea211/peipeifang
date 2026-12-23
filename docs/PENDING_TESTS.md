@@ -7,6 +7,7 @@
 - [ ] **P1-01／P1-02**　iOS、Android 原生冷啟動、Splash 交接、OTP 倒數及異常後 Session 復原。
 - [ ] **P1-03**　iOS、Android 真機下拉更新、靜默失敗、長短清單尾標、滑動刪除及 Detail／Tab 返回位置。登出 R10 的資料端與 Web 行為仍待定案。
 - [ ] **P1-04**　iOS、Android 鍵盤與欄位提示、原料 Sheet、捨棄確認、儲存遮罩與 Toast。儲存結果不明 R05-06 保留原安全流程，待產品決策。
+- [ ] **P1-05／P1-06**　iOS、Android 驗證換算與返回、Edit 儲存遮罩與 Toast、更新後 Detail／Index 的畫面交接。
 
 - [ ] **iOS、Android**　使用支援專案 Expo SDK 的執行環境啟動 App，確認啟動畫面正常離開，首頁會進入 Login。Android 先前已安裝 Expo Go，連線與執行仍待確認。
 - [ ] **iOS、Android**　走過 Login → Verification → 配方，也測試 Verification 返回 Login，並確認 Auth 頁沒有 Bottom Tab。

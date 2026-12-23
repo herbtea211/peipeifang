@@ -551,7 +551,9 @@ export function updateRecipe(userId: string, id: string, key: string, draft: Rec
   return serializeWrite(userId, async () => {
     const snapshot = await readSnapshot(userId);
     const target = editTarget(snapshot, userId, id, key, draft);
-    if (target.status !== 'ready') return target.status;
+    if (target.status !== 'ready') {
+      return { status: target.status === 'saved' ? 'replayed' as const : 'deleted' as const };
+    }
     if (target.name !== approvedName) throw new RecipeWriteNotStartedError('Approved recipe name is no longer available');
 
     const previous = target.recipe;
@@ -576,7 +578,7 @@ export function updateRecipe(userId: string, id: string, key: string, draft: Rec
       completedUpdates: { ...snapshot.completedUpdates, [key]: { fingerprint: target.fingerprint, recipeId: id } },
     } satisfies RecipeSnapshot));
     if (reset) refreshQuantityReaders(userId, recipe);
-    return 'saved' as const;
+    return { status: 'saved' as const, recipe };
   });
 }
 
