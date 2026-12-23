@@ -583,7 +583,8 @@ export function updateRecipe(userId: string, id: string, key: string, draft: Rec
 }
 
 export type RecipeDeletionAttempt =
-  | { status: 'saved'; recipes: RecipeIndexEntry[] }
+  | { status: 'saved'; recipes: RecipeIndexEntry[]; completeSnapshot?: Recipe[] }
+  | { status: 'replayed'; recipes: RecipeIndexEntry[] }
   | { status: 'historical' | 'not-applied' };
 
 export function attemptRecipeDeletion(
@@ -613,7 +614,7 @@ export function attemptRecipeDeletion(
         throw new Error('Invalid deletion receipt revision');
       }
       refreshQuantityReaders(userId, previous);
-      return { status: 'saved', recipes: activeRecipes(snapshot, userId) };
+      return { status: 'replayed', recipes: activeRecipes(snapshot, userId) };
     }
     if (revision !== currentRevision || (previous.deletedAt === null) !== deleting) return { status: 'not-applied' };
 
@@ -634,11 +635,19 @@ export function attemptRecipeDeletion(
     // TODO: Apply the owner's lifecycle transition and operation record in one production transaction.
     await AsyncStorage.setItem(storageKey(userId), JSON.stringify(next));
     refreshQuantityReaders(userId, recipe);
-    return { status: 'saved', recipes: activeRecipes(next, userId) };
+    let completeSnapshot: Recipe[] | undefined;
+    if (!deleting) {
+      try {
+        completeSnapshot = completeActiveRecipes(next, userId);
+      } catch {
+        // An incomplete list still leaves a valid acknowledgement for the write.
+      }
+    }
+    return { status: 'saved', recipes: activeRecipes(next, userId), completeSnapshot };
   });
 }
 
 export async function changeRecipeDeletion(userId: string, operation: RecipeDeletionOperation) {
   const result = await attemptRecipeDeletion(userId, operation);
-  return result.status === 'saved' ? result.recipes : null;
+  return result.status === 'saved' || result.status === 'replayed' ? result.recipes : null;
 }

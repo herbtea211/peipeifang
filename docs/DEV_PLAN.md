@@ -107,6 +107,11 @@
 - P1-06 一般 Edit 成功直接以完整回應更新共用資料，返回後 Detail 與 Index 使用同一結果。明確失敗保留草稿並顯示 Toast。直達、未確認結果及重播仍受既有防護約束。iOS／Android 真機驗收待執行。
 - 獨立 Chromium 驗證同單位保留最新份量 3，改單位後重設為編輯後原始份量 2。兩種成功情境的儲存紀錄皆為兩次寫入前讀取、一次寫入、零次寫入後讀取。明確拒絕時停留在 Edit 保留草稿，已儲存資料未變更。
 
+#### P1-07／P1-08｜刪除、復原與跨功能操作
+
+- 前景原生清單的復原只在完整成功回應及清單代次均有效時直接更新。刪除、Web、背景與歷史結果保留目前資料確認。自動測試涵蓋晚到回應、重播、不完整資料、FIFO 等待與跨 Session 失效。iOS／Android 實機維持 Not Verified。
+- 獨立 Chromium 驗證取消刪除不寫入、等待刪除時封鎖採購 Tab、Web 復原保留在確認讀取期間出現的新配方，以及從復原後的清單開啟 Detail 不額外讀取。
+
 #### Recipe｜Phase 4 Page Integration
 
 延續既有 UI First 循環。產品規格見 [RECIPE_SPEC.md](./RECIPE_SPEC.md)，逐圖對照、R01 評估及各任務的依賴、驗收、回歸與真機測試見 [R01 Review Report](./RECIPE_R01_REVIEW.md)。

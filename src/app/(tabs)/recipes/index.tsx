@@ -21,7 +21,7 @@ import { BottomSheetContext } from '@/hooks/use-bottom-sheet';
 import { useRecipePageRead } from '@/hooks/use-recipe-page-read';
 import { useRecipeRefresh } from '@/hooks/use-recipe-refresh';
 import { listCompleteRecipes, readRecipeIndexAfterDeletion } from '@/services/mock-recipes';
-import { observeRecipeDeletion, publishRecipeDeletionNotice } from '@/services/recipe-deletion-result';
+import { foregroundRestoreSnapshot, observeRecipeDeletion, publishRecipeDeletionNotice } from '@/services/recipe-deletion-result';
 import type { RecipeDeletionOperation, RecipeIndexEntry } from '@/types/recipe';
 import { showAlert, showNativeResultConfirmation } from '@/utils/alert';
 
@@ -67,7 +67,7 @@ function RecipeList({ userId }: { userId: string }) {
       setCompletedRead(result);
     }
   }, [replaceRecipes]);
-  const { status, read, canInteract, isPageReady } = useRecipePageRead(load, accept, {
+  const { status, read, canInteract, isPageReady, getReadGeneration } = useRecipePageRead(load, accept, {
     getCached, timeoutMs: readTimeout, allowInitialNavigation,
   });
   useRecipeDetailDestination(isPageReady);
@@ -209,6 +209,8 @@ function RecipeList({ userId }: { userId: string }) {
     current.phase = 'writing';
     setCompletedRead(null);
     setOperationState('busy');
+    const originalCache = readCachedRecipes();
+    const readGeneration = getReadGeneration();
     const isCurrent = () => active.current && mutation.current === current;
     const observer = observeRecipeDeletion(userId, operation, isCurrent);
     let result = await observer.initial;
@@ -219,6 +221,15 @@ function RecipeList({ userId }: { userId: string }) {
     if (!isCurrent() || !result) return;
 
     current.phase = result.status === 'confirmed-success' ? 'success' : 'failure';
+    const snapshot = foregroundRestoreSnapshot(result, Platform.OS,
+      canInteract() && originalCache !== null && originalCache === readCachedRecipes() &&
+      readGeneration === getReadGeneration());
+    if (snapshot) {
+      // Local foreground Restore owns the queue lease until this snapshot commits.
+      replaceRecipes(snapshot);
+      setCompletedRead({ operation, recipes: snapshot, canOfferRestore: false, canRetry: false });
+      return;
+    }
     setOperationState('reading');
     void read(true);
   }

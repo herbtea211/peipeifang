@@ -1,6 +1,6 @@
 import { attemptRecipeDeletion, readRecipeDeletionEvidence, type RecipeDeletionAttempt } from '@/services/mock-recipes';
 import type { NotifyRecipe } from '@/hooks/recipe-notice-context';
-import type { RecipeDeletionOperation } from '@/types/recipe';
+import type { Recipe, RecipeDeletionOperation } from '@/types/recipe';
 import { waitForApi } from '@/utils/api-wait';
 
 export function publishRecipeDeletionNotice(
@@ -23,8 +23,15 @@ export function publishRecipeDeletionNotice(
 }
 
 type DeletionResult =
-  | { status: 'confirmed-success'; operation: RecipeDeletionOperation; deletionRevision: number }
+  | { status: 'confirmed-success'; operation: RecipeDeletionOperation; deletionRevision: number; completeSnapshot?: Recipe[] }
   | { status: 'confirmed-failure' | 'unknown' };
+
+export function foregroundRestoreSnapshot(result: DeletionResult, platform: string, locallyCurrent: boolean) {
+  if (locallyCurrent && (platform === 'android' || platform === 'ios') &&
+      result.status === 'confirmed-success' && result.operation.kind === 'restore') {
+    return result.completeSnapshot;
+  }
+}
 
 export function observeRecipeDeletion(
   userId: string, operation: RecipeDeletionOperation, isActive: () => boolean,
@@ -39,7 +46,8 @@ export function observeRecipeDeletion(
   void original?.then((result) => { originalResult = result; }, () => {});
 
   function originalSuccess(): DeletionResult | undefined {
-    if (originalResult?.status === 'saved' || originalResult?.status === 'historical') return successFromHistory();
+    if (originalResult?.status === 'saved' || originalResult?.status === 'replayed' ||
+        originalResult?.status === 'historical') return successFromHistory();
   }
 
   function successFromHistory(): DeletionResult {
@@ -81,6 +89,9 @@ export function observeRecipeDeletion(
     const result = await waitForApi(original);
     if (!isActive()) return { status: 'unknown' };
     if (result.kind !== 'fulfilled') return { status: 'unknown' };
+    if (result.value.status === 'saved') {
+      return { status: 'confirmed-success', operation: identity, deletionRevision, completeSnapshot: result.value.completeSnapshot };
+    }
     return originalSuccess() ?? confirmResult();
   });
 
