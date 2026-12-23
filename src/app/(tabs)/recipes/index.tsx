@@ -100,7 +100,7 @@ function RecipeList({ userId }: { userId: string }) {
   const operationGuard = useCallback(() => true, []);
   const queueReady = useCallback(() =>
     active.current && indexAvailable.current && canInteract() && !confirmingDelete.current, [canInteract]);
-  const [scrolled, setScrolled] = useState(false);
+  const [scrolledVersion, setScrolledVersion] = useState<number | null>(null);
   useAndroidRootBack(() => (!canInteract() && !allowInitialNavigation()) || isSystemBackBlocked() || copyHandoff ||
     operationState !== 'idle' || mutation.current !== null || confirmingDelete.current !== undefined);
 
@@ -275,7 +275,7 @@ function RecipeList({ userId }: { userId: string }) {
         title="配方"
         rightIcon="plus"
         rightIconAccessibilityLabel="新增配方"
-        scrollY={scrolled ? 1 : 0}
+        scrollY={scrolledVersion === addedRecipeVersion ? 1 : 0}
         rightIconDisabled={status !== 'ready' || copyHandoff || !canUseList || refresh.refreshing}
         onRightIconPress={() => {
           if (!copyHandoff && !mutation.current && !refresh.isRefreshing() && canInteract()) router.push('/recipes/add');
@@ -296,7 +296,7 @@ function RecipeList({ userId }: { userId: string }) {
         </View>
       ) : (
         <RecipeIndexList
-          addedRecipeVersion={addedRecipeVersion}
+          key={addedRecipeVersion}
           scrollEnabled={canUseList}
           refreshControl={Platform.OS !== 'web' ? (
             <RefreshControl
@@ -309,7 +309,7 @@ function RecipeList({ userId }: { userId: string }) {
               }}
             />
           ) : undefined}
-          onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
+          onScroll={(event) => setScrolledVersion(event.nativeEvent.contentOffset.y > 0 ? addedRecipeVersion : null)}
           items={(recipes ?? []).map((recipe) => ({
               id: recipe.id,
               label: recipe.name,

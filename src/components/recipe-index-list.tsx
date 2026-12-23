@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { FlatList, StyleSheet, View, type ScrollViewProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -11,22 +11,17 @@ import { BorderRadius, LayoutSpacing, LightColors, MaxContentWidth, Shadows, Typ
 const footerHeight = 32;
 const footerIcon = getIconSymbol('chevron-down')!;
 
-export function RecipeIndexList({ items, scrollEnabled, refreshControl, onScroll, addedRecipeVersion }: {
+export function RecipeIndexList({ items, scrollEnabled, refreshControl, onScroll }: {
   items: ListGroupItem[];
   scrollEnabled: boolean;
   refreshControl?: ScrollViewProps['refreshControl'];
   onScroll?: ScrollViewProps['onScroll'];
-  addedRecipeVersion: number;
 }) {
-  const list = useRef<FlatList<ListGroupItem>>(null);
   const openRow = useRef<(() => void) | null>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);
   const showFooter = items.length > 0 && viewportHeight > 0 && contentHeight > viewportHeight + 0.5;
   const groupHeight = Math.max(0, contentHeight - 2 * LayoutSpacing.md);
-  useLayoutEffect(() => {
-    if (addedRecipeVersion > 0) list.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [addedRecipeVersion]);
 
   const onSwipeStart = useCallback((close: () => void) => {
     if (openRow.current !== close) openRow.current?.();
@@ -38,7 +33,6 @@ export function RecipeIndexList({ items, scrollEnabled, refreshControl, onScroll
 
   return (
     <FlatList
-      ref={list}
       data={items}
       keyExtractor={(item) => item.id}
       scrollEnabled={scrollEnabled}
