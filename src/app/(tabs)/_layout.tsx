@@ -1,16 +1,21 @@
 import { router, Tabs, useNavigationContainerRef, usePathname } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AuthAttemptOverlay } from '@/components/auth-attempt-overlay';
 import { RecipeUpdateNotice } from '@/components/recipe-update-notice';
 import { RecipeBackgroundRecovery } from '@/components/recipe-background-recovery';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
-import { LightColors, Typography } from '@/constants/theme';
+import { ThemedText } from '@/components/themed-text';
+import { BorderRadius, BottomTabInset, LayoutSpacing, LightColors, Typography } from '@/constants/theme';
 import { RecipeDetailHandoffContext, type RecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
 import { RecipeDataProvider, useRecipeData } from '@/hooks/recipe-data-context';
 import { RecipeNoticeContext, type NotifyRecipe } from '@/hooks/recipe-notice-context';
 import { RecipeOperationContext, type StartIndexDeletion } from '@/hooks/recipe-operation-context';
 import { createRecipeOperationQueue } from '@/hooks/recipe-operation-queue';
 import { useBackgroundRecipeDeletion } from '@/hooks/use-background-recipe-deletion';
+import { logoutFailureMessage, useRecipeLogout } from '@/hooks/use-recipe-logout';
 import { useAuth } from '@/hooks/use-auth';
 import { RecipeTabGuardContext, type RecipeTabGuard } from '@/hooks/recipe-tab-guard';
 import { BottomSheetContext, type BottomSheetOptions } from '@/hooks/use-bottom-sheet';
@@ -26,6 +31,7 @@ export default function MainTabsLayout() {
 }
 
 function UserTabs({ userId }: { userId: string }) {
+  const insets = useSafeAreaInsets();
   const { replaceRecipes } = useRecipeData();
   const navigation = useNavigationContainerRef();
   const getCurrentRoute = useCallback(() => navigation.getCurrentRoute() as
@@ -57,19 +63,32 @@ function UserTabs({ userId }: { userId: string }) {
   const [sheet, setSheet] = useState<{ content: ReactNode; options?: BottomSheetOptions } | null>(null);
   const sheetBlocked = useRef(false);
 
-  const openSheet = useCallback((content: ReactNode, options?: BottomSheetOptions) => {
-    if (content !== null && isBackgroundLocked()) return;
-    if (content !== null) sheetBlocked.current = true;
-    setSheet(content === null ? null : { content, options });
-  }, [isBackgroundLocked]);
   const guard = useRef<RecipeTabGuard | null>(null);
   const readGuard = useRef<RecipeTabGuard | null>(null);
   const handoff = useRef<{ destination: RecipeDetailDestination; finish?: () => void } | null>(null);
+  const canStartLogout = useCallback((duringRefresh: boolean) => {
+    const route = getCurrentRoute();
+    return active.current && !sheetBlocked.current && !handoff.current && !isBackgroundLocked() &&
+      !readGuard.current?.(() => {}) &&
+      ((route?.name === 'index' && pathname === '/recipes' && (duringRefresh || !queue.isBusy())) ||
+        (route?.name === 'purchase' && pathname === '/purchase' && !queue.isBusy()));
+  }, [getCurrentRoute, isBackgroundLocked, pathname, queue]);
+  const logout = useRecipeLogout(canStartLogout, queue.drain);
+  const { isLocked: isLogoutLocked } = logout;
+  const isOperationLocked = useCallback(() => isBackgroundLocked() || isLogoutLocked(), [isBackgroundLocked, isLogoutLocked]);
+
+  const openSheet = useCallback((content: ReactNode, options?: BottomSheetOptions) => {
+    if (content !== null && isOperationLocked()) return;
+    if (content !== null) sheetBlocked.current = true;
+    setSheet(content === null ? null : { content, options });
+  }, [isOperationLocked]);
   const isSystemBackBlocked = useCallback(() => (
-    sheetBlocked.current || !!readGuard.current?.(() => {}) || handoff.current !== null || isBackgroundLocked()
-  ), [isBackgroundLocked]);
+    sheetBlocked.current || !!readGuard.current?.(() => {}) || handoff.current !== null || isOperationLocked()
+  ), [isOperationLocked]);
   const [deletionExit, setDeletionExit] = useState<{ key: string; finish: () => void } | null>(null);
-  const ready = useCallback(() => active.current && !sheetBlocked.current && !readGuard.current && !handoff.current, []);
+  const ready = useCallback(() => (
+    active.current && !sheetBlocked.current && !readGuard.current && !handoff.current && !isLogoutLocked()
+  ), [isLogoutLocked]);
   const wake = useCallback(() => {
     queueMicrotask(() => { if (active.current) queue.setReady(ready); });
   }, [queue, ready]);
@@ -139,7 +158,9 @@ function UserTabs({ userId }: { userId: string }) {
 
   return (
     <RecipeOperationContext.Provider value={{ acquire: queue.acquire, enqueueDeletion,
-      acknowledgedDeletionRoute: deletionExit?.key ?? null, backgroundLocked, isBackgroundLocked, isSystemBackBlocked }}>
+      acknowledgedDeletionRoute: deletionExit?.key ?? null, backgroundLocked, logoutLocked: logout.locked,
+      isBackgroundLocked: isOperationLocked, isSystemBackBlocked,
+      requestLogout: logout.request, publishIndexRead: logout.publishIndexRead }}>
       <RecipeNoticeContext.Provider value={notify}>
         <RecipeTabGuardContext.Provider value={registerGuard}>
           <RecipeDetailHandoffContext.Provider value={{ begin, complete, retarget }}>
@@ -147,7 +168,7 @@ function UserTabs({ userId }: { userId: string }) {
               <Tabs
                 screenListeners={({ route, navigation }) => ({
                   tabPress: (event) => {
-                    if (isBackgroundLocked() || handoff.current !== null || readGuard.current?.(() => {}) ||
+                    if (isOperationLocked() || handoff.current !== null || readGuard.current?.(() => {}) ||
                       (route.name !== 'recipes' && guard.current?.(() => navigation.navigate(route.name)))) {
                       event.preventDefault();
                     }
@@ -178,7 +199,21 @@ function UserTabs({ userId }: { userId: string }) {
         </RecipeTabGuardContext.Provider>
         <RecipeUpdateNotice ref={notice} />
         <RecipeBackgroundRecovery recovery={deletionExit && pathname === '/recipes' ? null : recovery} />
+        {logout.working && <AuthAttemptOverlay terminal={false} />}
+        {logout.toast > 0 && (
+          <View pointerEvents="none" style={[styles.logoutToast, { bottom: insets.bottom + BottomTabInset + LayoutSpacing.lg }]}>
+            <ThemedText accessibilityLiveRegion="polite">{logoutFailureMessage}</ThemedText>
+          </View>
+        )}
       </RecipeNoticeContext.Provider>
     </RecipeOperationContext.Provider>
   );
 }
+
+const styles = StyleSheet.create({
+  logoutToast: {
+    position: 'absolute', alignSelf: 'center',
+    paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.sm,
+    borderRadius: BorderRadius.xl, backgroundColor: LightColors.surface,
+  },
+});

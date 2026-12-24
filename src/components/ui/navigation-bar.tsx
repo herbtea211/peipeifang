@@ -14,6 +14,9 @@ export interface NavigationBarProps {
   title?: string;
   showTitle?: boolean;
   leftIcon?: string;
+  leftText?: string;
+  leftTextDisabled?: boolean;
+  onLeftTextPress?: () => void;
   leftIconAccessibilityLabel?: string;
   rightIcon?: string;
   rightIconAccessibilityLabel?: string;
@@ -37,6 +40,9 @@ export function NavigationBar({
   title,
   showTitle = true,
   leftIcon,
+  leftText,
+  leftTextDisabled = false,
+  onLeftTextPress,
   leftIconAccessibilityLabel,
   rightIcon,
   rightIconAccessibilityLabel,
@@ -65,8 +71,13 @@ export function NavigationBar({
 
   return (
     <Animated.View style={[styles.bar, heightStyle]}>
-      <View style={styles.iconSlot}>
-        {leftSymbol && (
+      <View style={leftText ? styles.textSlot : styles.iconSlot}>
+        {leftText ? (
+          <Pressable accessibilityRole="button" aria-disabled={leftTextDisabled || !onLeftTextPress}
+            disabled={leftTextDisabled || !onLeftTextPress} onPress={onLeftTextPress} hitSlop={LayoutSpacing.sm}>
+            <Text style={[styles.actionText, leftTextDisabled && styles.actionDisabled]}>{leftText}</Text>
+          </Pressable>
+        ) : leftSymbol && (
           <Pressable
             accessibilityRole={hasLeftIconAction ? 'button' : undefined}
             accessibilityLabel={hasLeftIconAction ? leftIconAccessibilityLabel : undefined}
@@ -94,7 +105,7 @@ export function NavigationBar({
           </Text>
         )}
       </View>
-      <View style={rightAction ? styles.actionSlot : styles.iconSlot}>
+      <View style={rightAction ? styles.actionSlot : leftText ? [styles.textSlot, styles.trailingTextSlot] : styles.iconSlot}>
         {rightAction ?? (rightLoading ? <ActivityIndicator accessibilityLabel="儲存中" color={LightColors.primary} /> : rightSymbol && (
           <Pressable
             accessibilityRole={hasRightIconAction ? 'button' : undefined}
@@ -133,6 +144,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   actionSlot: { flexShrink: 0, alignItems: 'flex-end', justifyContent: 'center' },
+  textSlot: { width: LayoutSpacing.xxl + LayoutSpacing.lg, minHeight: 24, justifyContent: 'center' },
+  trailingTextSlot: { alignItems: 'flex-end' },
+  actionText: { ...Typography.title, color: LightColors.primary },
+  actionDisabled: { color: LightColors.buttonDisabled },
   titleSlot: { flex: 1, minWidth: 0 },
   title: {
     ...Typography.title,

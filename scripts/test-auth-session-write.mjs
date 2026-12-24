@@ -26,6 +26,48 @@ function auth(t, storage) {
 const session = { user: { id: 'mock:apple', provider: 'apple' } };
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
+test('confirmed sign out does not reread storage', async (t) => {
+  let clears = 0;
+  const service = auth(t, {
+    removeItem: async () => { clears++; },
+    getItem: async () => assert.fail('acknowledged clear needs no confirmation read'),
+  });
+  await service.confirmMockSessionClear(session);
+  assert.equal(clears, 1);
+});
+
+test('rejected sign out distinguishes a retained Session from a lost acknowledgement', async (t) => {
+  const failure = new Error('clear rejected');
+  let stored = JSON.stringify(session);
+  let clears = 0;
+  const service = auth(t, {
+    removeItem: async () => { clears++; throw failure; },
+    getItem: async () => stored,
+  });
+  await assert.rejects(service.confirmMockSessionClear(session), (error) => error === failure);
+  stored = null;
+  await service.confirmMockSessionClear(session);
+  assert.equal(clears, 2);
+});
+
+test('unconfirmed sign out does not resend the clear or report a definitive error', async (t) => {
+  let clears = 0;
+  let checks = 0;
+  let settled = false;
+  const service = auth(t, {
+    removeItem: async () => { clears++; throw new Error('clear rejected'); },
+    getItem: async () => { checks++; throw new Error('read unavailable'); },
+  });
+  void service.confirmMockSessionClear(session).then(
+    () => { settled = true; },
+    () => { settled = true; },
+  );
+  await flush();
+  assert.equal(clears, 1);
+  assert.equal(checks, 2);
+  assert.equal(settled, false);
+});
+
 test('direct acknowledgement publishes without a result read', async (t) => {
   const stored = [];
   const published = [];

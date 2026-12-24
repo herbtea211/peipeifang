@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useReadRound } from '@/hooks/use-read-round';
-import { clearMockSession, readStoredSession, resolveMockSessionWrite, type MockSignInResult } from '@/services/mock-auth';
+import { confirmMockSessionClear, readStoredSession, resolveMockSessionWrite, type MockSignInResult } from '@/services/mock-auth';
 import type { MockSession } from '@/types/auth';
 
 type SignInOptions = {
@@ -21,24 +21,28 @@ const AuthContext = createContext<{
   verificationEmail: string | null;
   setVerificationEmail: (email: string | null) => void;
   signIn: (session: MockSession, options: SignInOptions) => Promise<MockSignInResult>;
-  signOut: () => Promise<void>;
+  signOut: (beforePublish?: () => void) => Promise<void>;
 } | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<MockSession | null>(null);
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
   const [terminalSignIn, setTerminalSignIn] = useState(false);
+  const activeSession = useRef<MockSession | null>(null);
+  const publishSession = useCallback((confirmed: MockSession | null) => {
+    activeSession.current = confirmed;
+    setSession(confirmed);
+  }, []);
 
   const { status, start } = useReadRound({
     load: readStoredSession,
-    accept: setSession,
+    accept: publishSession,
     initiallyLoading: true,
   });
   useEffect(() => { void start(); }, [start]);
 
   const owner = useRef<{ isCurrent?: () => boolean; cancel?: () => void } | null>(null);
   const mounted = useRef(false);
-  const signedIn = useRef(false);
   const signInBlocked = useRef(false);
   const isSignInBlocked = () => signInBlocked.current;
   useLayoutEffect(() => {
@@ -51,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   async function signIn(nextSession: MockSession, options: SignInOptions) {
-    if (!mounted.current || status !== 'ready' || signInBlocked.current || signedIn.current || session ||
+    if (!mounted.current || status !== 'ready' || signInBlocked.current || activeSession.current ||
         !options.isCurrent()) return 'inactive' as const;
     if (owner.current && owner.current.isCurrent?.() !== false) return 'inactive' as const;
     const attempt = { isCurrent: options.isCurrent, cancel: options.cancel };
@@ -63,8 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isCurrent,
         publish: (confirmed) => {
           options.beforePublish();
-          signedIn.current = true;
-          setSession(confirmed);
+          publishSession(confirmed);
           setVerificationEmail(null);
         },
       });
@@ -78,15 +81,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function signOut() {
-    owner.current?.cancel?.();
+  async function signOut(beforePublish?: () => void) {
+    if (!mounted.current || !session || activeSession.current !== session || owner.current) return;
     const attempt = {};
     owner.current = attempt;
     try {
-      await clearMockSession();
+      await confirmMockSessionClear(session);
       if (!mounted.current || owner.current !== attempt) return;
-      signedIn.current = false;
-      setSession(null);
+      beforePublish?.();
+      publishSession(null);
       setVerificationEmail(null);
     } finally {
       if (owner.current === attempt) owner.current = null;

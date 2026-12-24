@@ -41,6 +41,28 @@ export function clearMockSession() {
   return serializeSessionWrite(() => AsyncStorage.removeItem(sessionKey));
 }
 
+export async function confirmMockSessionClear(session: MockSession): Promise<void> {
+  try {
+    await clearMockSession();
+    return;
+  } catch (error) {
+    // A rejected acknowledgement alone does not prove the Session is still present.
+    for (let check = 0; check < 2; check++) {
+      const evidence = await waitForApi(Promise.resolve().then(() => AsyncStorage.getItem(sessionKey)), 2000);
+      if (evidence.kind !== 'fulfilled') continue;
+      if (evidence.value === null) return;
+      const stored = parseSessionRecord(evidence.value)?.session.user;
+      const { user } = session;
+      if (stored?.id === user.id && stored.provider === user.provider && stored.email === user.email) {
+        throw error;
+      }
+    }
+
+    // The pending outcome must not release the interaction lock or resend the clear.
+    return new Promise<void>(() => {});
+  }
+}
+
 export async function resolveMockSessionWrite(
   session: MockSession, { isCurrent, onPersisted, publish }: {
     isCurrent: () => boolean;

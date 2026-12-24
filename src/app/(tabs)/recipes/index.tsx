@@ -39,6 +39,8 @@ export default function RecipesIndex() {
 
 function RecipeList({ userId }: { userId: string }) {
   const focused = useIsFocused();
+  const { acquire, backgroundLocked, enqueueDeletion, isSystemBackBlocked, logoutLocked, publishIndexRead,
+    requestLogout } = useContext(RecipeOperationContext);
   const { copyDestination, setCopyDestination } = useContext(RecipeEditSnapshot);
   const { recipes, readCachedRecipes, replaceRecipes, addedRecipeVersion } = useRecipeData();
   const mutation = useRef<DeletionMutation | null>(null);
@@ -62,11 +64,11 @@ function RecipeList({ userId }: { userId: string }) {
   const allowInitialNavigation = useCallback(() => !mutation.current && readCachedRecipes() === null, [readCachedRecipes]);
   const readTimeout = useCallback(() => mutation.current ? undefined : 3000, []);
   const accept = useCallback((result: Awaited<ReturnType<typeof load>>) => {
-    replaceRecipes(result.recipes);
-    if ('operation' in result && result.operation) {
-      setCompletedRead(result);
-    }
-  }, [replaceRecipes]);
+    publishIndexRead(() => {
+      replaceRecipes(result.recipes);
+      if ('operation' in result && result.operation) setCompletedRead(result);
+    });
+  }, [publishIndexRead, replaceRecipes]);
   const { status, read, canInteract, isPageReady, getReadGeneration } = useRecipePageRead(load, accept, {
     getCached, timeoutMs: readTimeout, allowInitialNavigation,
   });
@@ -91,9 +93,11 @@ function RecipeList({ userId }: { userId: string }) {
   }, [canInteract, copyDestination, focused, setCopyDestination, status]);
   const notify = useContext(RecipeNoticeContext);
   const sheetVisible = useContext(BottomSheetContext)?.visible;
-  const { acquire, backgroundLocked, enqueueDeletion, isSystemBackBlocked } = useContext(RecipeOperationContext);
   const loadRefresh = useCallback(() => listCompleteRecipes(userId), [userId]);
-  const refresh = useRecipeRefresh(loadRefresh, replaceRecipes, acquire);
+  const acceptRefresh = useCallback((value: Awaited<ReturnType<typeof loadRefresh>>) => {
+    publishIndexRead(() => replaceRecipes(value));
+  }, [publishIndexRead, replaceRecipes]);
+  const refresh = useRecipeRefresh(loadRefresh, acceptRefresh, acquire);
   const active = useRef(false);
   const confirmingDelete = useRef<(() => void) | undefined>(undefined);
   const indexAvailable = useRef(false);
@@ -279,11 +283,17 @@ function RecipeList({ userId }: { userId: string }) {
     return <RecipeErrorScreen retrying={false} onRetry={() => void read()} />;
   }
 
-  const canUseList = operationState === 'idle' && !backgroundLocked;
+  const canUseList = operationState === 'idle' && !backgroundLocked && !logoutLocked;
+  const logoutDisabled = !focused || !canUseList || !!sheetVisible || copyHandoff;
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.page}>
       <NavigationBar
         title="配方"
+        leftText={Platform.OS === 'android' || Platform.OS === 'ios' ? '登出' : undefined}
+        leftTextDisabled={logoutDisabled}
+        onLeftTextPress={() => {
+          if (!logoutDisabled && !mutation.current && !confirmingDelete.current) requestLogout(refresh.isRefreshing());
+        }}
         rightIcon="plus"
         rightIconAccessibilityLabel="新增配方"
         scrollY={scrolledVersion === addedRecipeVersion ? 1 : 0}
