@@ -1,35 +1,319 @@
-import { useIsFocused, usePreventRemove } from 'expo-router';
-import { useContext } from 'react';
-import { Platform } from 'react-native';
+import { Image } from 'expo-image';
+import { useFocusEffect, useIsFocused, usePreventRemove } from 'expo-router';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { PreviewScreen } from '@/components/preview-screen';
-import { Button } from '@/components/ui/button';
+import { PurchaseDetail } from '@/components/purchase-detail';
+import { PurchaseQuantityPicker } from '@/components/purchase-quantity-picker';
 import { ThemedText } from '@/components/themed-text';
+import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
-import { BottomSheetContext, useOpenBottomSheet } from '@/hooks/use-bottom-sheet';
+import { BorderRadius, LayoutSpacing, LightColors, MaxContentWidth, Typography } from '@/constants/theme';
+import { useAuth } from '@/hooks/use-auth';
+import { useReadRound } from '@/hooks/use-read-round';
+import { useRecipeData } from '@/hooks/recipe-data-context';
 import { useRecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
 import { RecipeOperationContext } from '@/hooks/recipe-operation-context';
+import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
+import { BottomSheetContext } from '@/hooks/use-bottom-sheet';
+import { listPurchaseLists, PurchaseWriteUnknownError, savePurchaseList, updatePurchaseList } from '@/services/mock-purchase';
+import type { PurchaseList } from '@/types/purchase';
+import type { Recipe } from '@/types/recipe';
+import { showAlert } from '@/utils/alert';
+import { buildSingleProductPurchase } from '@/utils/purchase-draft';
+
+type Draft = { recipeId: string; amount: number };
+type Stage = 'index' | 'add' | 'detail' | 'generate-error';
+
+function duplicateIngredients(recipe: Recipe) {
+  return new Set(recipe.ingredients.map(({ name }) => name.trim().toLowerCase())).size !== recipe.ingredients.length;
+}
+
+function buildList(recipe: Recipe, amount: number) {
+  const now = new Date();
+  const id = `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return buildSingleProductPurchase(recipe, amount, id, now);
+}
 
 export default function PurchaseScreen() {
-  useRecipeDetailDestination();
-  const open = useOpenBottomSheet();
+  const userId = useAuth().session?.user.id;
+  return userId ? <PurchaseJourney key={userId} userId={userId} /> : null;
+}
+
+function PurchaseJourney({ userId }: { userId: string }) {
   const focused = useIsFocused();
-  const { backgroundLocked, isBackgroundLocked, logoutLocked, requestLogout } = useContext(RecipeOperationContext);
+  const { recipes } = useRecipeData();
+  const { acquire, backgroundLocked, isBackgroundLocked, logoutLocked, requestLogout } = useContext(RecipeOperationContext);
   const sheetVisible = useContext(BottomSheetContext)?.visible;
-  usePreventRemove(focused && backgroundLocked);
-  const locked = backgroundLocked || logoutLocked;
+  const registerGuard = useContext(RecipeTabGuardContext);
+  const [lists, setLists] = useState<PurchaseList[]>([]);
+  const [stage, setStage] = useState<Stage>('index');
+  const [draft, setDraft] = useState<Draft>();
+  const [picker, setPicker] = useState<Recipe>();
+  const [detailId, setDetailId] = useState<string>();
+  const [name, setName] = useState<string>();
+  const [working, setWorking] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const active = useRef(false);
+  const operation = useRef<(() => void) | undefined>(undefined);
+  const pickerLease = useRef<(() => void) | undefined>(undefined);
+  const prompting = useRef(false);
+  const attemptedList = useRef<PurchaseList | undefined>(undefined);
+  const selected = recipes?.find(({ id }) => id === draft?.recipeId);
+  const detail = lists.find(({ id }) => id === detailId);
+  const locked = working || backgroundLocked || logoutLocked;
+
+  const load = useCallback(() => listPurchaseLists(userId), [userId]);
+  const { status, start } = useReadRound({ load, accept: setLists, initiallyLoading: true });
+  useRecipeDetailDestination(() => status === 'ready' || status === 'failed');
+  useLayoutEffect(() => {
+    active.current = true;
+    void start();
+    return () => {
+      active.current = false;
+      pickerLease.current?.();
+      operation.current?.();
+    };
+  }, [start]);
+
+  const closePicker = useCallback(() => {
+    setPicker(undefined);
+    const finish = pickerLease.current;
+    pickerLease.current = undefined;
+    finish?.();
+  }, []);
+
+  const backToIndex = useCallback(() => {
+    setStage('index');
+    setDraft(undefined);
+    setName(undefined);
+    attemptedList.current = undefined;
+  }, []);
+
+  const leave = useCallback((proceed: () => void) => {
+    if (operation.current || isBackgroundLocked() || prompting.current) return true;
+    if (pickerLease.current) {
+      closePicker();
+      return true;
+    }
+    if (stage === 'add' && draft) {
+      prompting.current = true;
+      showAlert('現在返回將捨棄正在建立的清單，您確定要返回嗎？',
+        undefined, [
+          { text: '繼續建立', style: 'cancel', onPress: () => { prompting.current = false; } },
+          { text: '捨棄', onPress: () => {
+            prompting.current = false;
+            if (!active.current || operation.current || isBackgroundLocked()) return;
+            proceed();
+          } },
+        ]);
+      return true;
+    }
+    return false;
+  }, [closePicker, draft, isBackgroundLocked, stage]);
+
+  const disablePrevention = usePreventRemove(focused && (locked || !!picker ||
+    (stage === 'add' && !!draft) || (stage === 'detail' && name !== undefined && name !== detail?.name)), ({ repeat }) => {
+    if (!leave(repeat)) repeat();
+  });
+
+  useFocusEffect(useCallback(() => {
+    function switchTab(next: () => void) {
+      const exit = () => { backToIndex(); disablePrevention(); next(); };
+      if (leave(exit)) return true;
+      if (stage !== 'index') backToIndex();
+      return false;
+    }
+
+    registerGuard(switchTab);
+    const back = Platform.OS === 'android' ? BackHandler.addEventListener('hardwareBackPress', () => {
+      if (operation.current || isBackgroundLocked()) return true;
+      if (stage === 'index') return false;
+      const exit = stage === 'detail' && name !== undefined ? () => setName(undefined) : backToIndex;
+      if (!leave(exit)) exit();
+      return true;
+    }) : undefined;
+
+    return () => {
+      back?.remove();
+      registerGuard(switchTab, 'release');
+    };
+  }, [backToIndex, disablePrevention, isBackgroundLocked, leave, name, registerGuard, stage]));
+
+  function pick(recipe: Recipe) {
+    if (locked || pickerLease.current || operation.current || isBackgroundLocked()) return;
+    const finish = acquire();
+    if (!finish) return;
+    pickerLease.current = finish;
+    setPicker(recipe);
+  }
+
+  async function generate() {
+    if (operation.current || isBackgroundLocked()) return;
+    const list = attemptedList.current ?? (draft && selected ? buildList(selected, draft.amount) : null);
+    if (!list) return;
+    const finish = acquire();
+    if (!finish) return;
+    operation.current = finish;
+    setWorking(true);
+    setGenerating(true);
+    attemptedList.current = list;
+    let unresolved = false;
+    try {
+      const saved = await savePurchaseList(userId, list);
+      if (!active.current) return;
+      setLists((current) => [saved, ...current.filter(({ id }) => id !== saved.id)]);
+      setDetailId(saved.id);
+      setDraft(undefined);
+      setStage('detail');
+      attemptedList.current = undefined;
+    } catch (error) {
+      unresolved = error instanceof PurchaseWriteUnknownError;
+      if (!unresolved && active.current) setStage('generate-error');
+    } finally {
+      if (!unresolved) {
+        operation.current = undefined;
+        finish();
+        if (active.current) {
+          setGenerating(false);
+          setWorking(false);
+        }
+      }
+    }
+  }
+
+  async function changeDetail(change: { name: string } | { itemId: string; checked: boolean }) {
+    if (!detail || operation.current || isBackgroundLocked()) return;
+    const finish = acquire();
+    if (!finish) return;
+    operation.current = finish;
+    setWorking(true);
+    let unresolved = false;
+    try {
+      const updated = await updatePurchaseList(userId, detail.id, change);
+      if (!active.current) return;
+      if (!updated) throw new Error('Missing purchase list');
+      setLists((current) => current.map((list) => list.id === updated.id ? updated : list));
+      if ('name' in change) setName(undefined);
+    } catch (error) {
+      unresolved = error instanceof PurchaseWriteUnknownError;
+      if (!unresolved && active.current) showAlert('儲存失敗', '請重試一次');
+    } finally {
+      if (!unresolved) {
+        operation.current = undefined;
+        finish();
+        if (active.current) setWorking(false);
+      }
+    }
+  }
+
+  function back(exit: () => void) {
+    if (!leave(exit)) exit();
+  }
+
+  const native = Platform.OS === 'android' || Platform.OS === 'ios';
 
   return (
-    <PreviewScreen title="採購" hasBottomTab navigationBar={Platform.OS === 'android' || Platform.OS === 'ios' ? (
-      <NavigationBar title="採購" leftText="登出" leftTextDisabled={!focused || locked || !!sheetVisible}
-        onLeftTextPress={() => requestLogout()} />
-    ) : undefined}>
-      <Button
-        label="開啟 Sheet"
-        disabled={locked}
-        showLeftIcon={false}
-        onPress={() => { if (!isBackgroundLocked()) open(<ThemedText>採購 Sheet 測試內容</ThemedText>); }}
-      />
-    </PreviewScreen>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+      {stage === 'index' && (
+        <>
+          <NavigationBar title="採購清單" leftText={native ? '登出' : undefined}
+            leftTextDisabled={locked || !!sheetVisible || !focused} onLeftTextPress={() => requestLogout()}
+            rightIcon="plus" rightIconAccessibilityLabel="新增採購清單"
+            rightIconDisabled={locked || status !== 'ready' || recipes === null}
+            onRightIconPress={() => { if (!isBackgroundLocked() && !operation.current) setStage('add'); }} />
+          <ScrollView contentContainerStyle={styles.content}>
+            {status === 'loading' && <ActivityIndicator accessibilityLabel="載入採購清單中" color={LightColors.primary} />}
+            {status === 'failed' && (
+              <Pressable accessibilityRole="button" disabled={locked} onPress={() => void start()}>
+                <ThemedText themeColor="primary">重試</ThemedText>
+              </Pressable>
+            )}
+            {status === 'ready' && (lists.length ? (
+              <ListGroup items={lists.map((list) => ({
+                id: list.id, label: list.name, rightIcon: 'chevron-right',
+                labelDetail: list.items.map(({ name: itemName }) => itemName).join('、'),
+                onPress: locked ? undefined : () => {
+                  if (isBackgroundLocked() || operation.current) return;
+                  setDetailId(list.id);
+                  setStage('detail');
+                },
+              }))} />
+            ) : <Image source={require('../../../assets/images/recipes/empty.png')} style={styles.empty} contentFit="contain" />)}
+          </ScrollView>
+        </>
+      )}
+      {stage === 'add' && (
+        <>
+          <NavigationBar title="選擇成品" leftIcon="chevron-left" leftIconAccessibilityLabel="返回採購清單"
+            leftIconDisabled={locked} onLeftIconPress={() => back(backToIndex)}
+            rightIcon="check" rightIconAccessibilityLabel="生成採購清單"
+            rightIconDisabled={locked || !selected || duplicateIngredients(selected)}
+            onRightIconPress={() => void generate()} />
+          <ScrollView contentContainerStyle={styles.content}>
+            <ListGroup items={(recipes ?? []).map((recipe) => ({
+              id: recipe.id, label: recipe.name,
+              detail: draft?.recipeId === recipe.id ? String(draft.amount) : undefined,
+              rightIcon: draft?.recipeId === recipe.id ? 'check' : undefined,
+              onPress: locked ? undefined : () => pick(recipe),
+            }))} />
+            {selected && duplicateIngredients(selected) && (
+              <ThemedText>目前無法生成含同名原料的採購清單。</ThemedText>
+            )}
+          </ScrollView>
+        </>
+      )}
+      {stage === 'detail' && detail && (
+        <PurchaseDetail list={detail} name={name} locked={locked}
+          onBack={() => back(name === undefined ? backToIndex : () => setName(undefined))}
+          onEdit={() => setName(detail.name)} onChangeName={setName}
+          onSaveName={() => { if (name?.trim()) void changeDetail({ name }); }}
+          onToggle={(itemId, checked) => void changeDetail({ itemId, checked })} />
+      )}
+      {stage === 'generate-error' && (
+        <View style={[styles.content, styles.failure]}>
+          <Image source={require('../../../assets/images/recipes/read-error.png')} style={styles.empty} contentFit="contain" />
+          <ThemedText style={Typography.body}>
+            抱歉～生成失敗，可
+            <ThemedText onPress={() => { if (!operation.current && !isBackgroundLocked()) backToIndex(); }}
+              accessibilityRole="button" themeColor="primary">返回清單</ThemedText>
+            或
+            <ThemedText onPress={() => void generate()} accessibilityRole="button" themeColor="primary">重試</ThemedText>一次
+          </ThemedText>
+        </View>
+      )}
+      {picker && <PurchaseQuantityPicker recipe={picker}
+        initial={draft?.recipeId === picker.id ? draft.amount : picker.latestQuantity}
+        onCancel={closePicker} onConfirm={(amount) => {
+          if (!pickerLease.current) return;
+          setDraft({ recipeId: picker.id, amount });
+          attemptedList.current = undefined;
+          closePicker();
+        }} />}
+      {generating && <Modal presentationStyle="fullScreen" onRequestClose={() => {}}>
+        <View style={styles.loading} accessibilityViewIsModal>
+          <View style={styles.loadingCard}>
+            <ActivityIndicator size="large" accessibilityLabel="正在為您計算所需的材料" color={LightColors.primary} />
+            <ThemedText style={Typography.button}>正在為您計算所需的材料</ThemedText>
+          </View>
+        </View>
+      </Modal>}
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: LightColors.background },
+  content: {
+    width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center',
+    paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.md, gap: LayoutSpacing.lg,
+  },
+  empty: { width: '100%', maxWidth: 304, aspectRatio: 1, alignSelf: 'center' },
+  failure: { paddingTop: LayoutSpacing.xxl },
+  loading: { flex: 1, padding: LayoutSpacing.xxl, justifyContent: 'center', backgroundColor: LightColors.background },
+  loadingCard: {
+    width: '100%', maxWidth: 320, minHeight: 240, alignSelf: 'center', alignItems: 'center',
+    justifyContent: 'center', gap: LayoutSpacing.lg, backgroundColor: LightColors.surface, borderRadius: BorderRadius.xl,
+  },
+});

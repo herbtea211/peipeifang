@@ -168,8 +168,11 @@ function UserTabs({ userId }: { userId: string }) {
               <Tabs
                 screenListeners={({ route, navigation }) => ({
                   tabPress: (event) => {
+                    const changingTabs = route.name === 'recipes'
+                      ? getCurrentRoute()?.name === 'purchase'
+                      : getCurrentRoute()?.name !== route.name;
                     if (isOperationLocked() || handoff.current !== null || readGuard.current?.(() => {}) ||
-                      (route.name !== 'recipes' && guard.current?.(() => navigation.navigate(route.name)))) {
+                      (changingTabs && guard.current?.(() => navigation.navigate(route.name)))) {
                       event.preventDefault();
                     }
                   },
