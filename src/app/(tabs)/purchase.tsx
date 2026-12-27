@@ -271,17 +271,22 @@ function PurchaseJourney({ userId }: { userId: string }) {
           onSaveName={() => { if (name?.trim()) void changeDetail({ name }); }}
           onToggle={(itemId, checked) => void changeDetail({ itemId, checked })} />
       )}
-      {stage === 'generate-error' && (
-        <View style={[styles.content, styles.failure]}>
-          <Image source={require('../../../assets/images/recipes/read-error.png')} style={styles.empty} contentFit="contain" />
-          <ThemedText style={Typography.body}>
-            抱歉～生成失敗，可
-            <ThemedText onPress={() => { if (!operation.current && !isBackgroundLocked()) backToIndex(); }}
-              accessibilityRole="button" themeColor="primary">返回清單</ThemedText>
-            或
-            <ThemedText onPress={() => void generate()} accessibilityRole="button" themeColor="primary">重試</ThemedText>一次
-          </ThemedText>
-        </View>
+      {stage === 'generate-error' && !generating && (
+        <Modal presentationStyle="fullScreen" onRequestClose={() => back(backToIndex)}>
+          <SafeAreaView style={styles.screen} accessibilityViewIsModal>
+            <View style={styles.failureSpacer} />
+            <View style={[styles.content, styles.failure]}>
+              <Image source={require('../../../assets/images/purchase/generate-error.png')} style={styles.failureArt} contentFit="contain" />
+              <ThemedText style={Typography.body}>
+                抱歉～生成失敗，可
+                <ThemedText onPress={() => { if (!operation.current && !isBackgroundLocked()) backToIndex(); }}
+                  accessibilityRole="button" themeColor="primary">返回清單</ThemedText>
+                或
+                <ThemedText onPress={() => void generate()} accessibilityRole="button" themeColor="primary">重試</ThemedText>一次
+              </ThemedText>
+            </View>
+          </SafeAreaView>
+        </Modal>
       )}
       {picker && <PurchaseQuantityPicker recipe={picker}
         initial={draft?.recipeId === picker.id ? draft.amount : picker.latestQuantity}
@@ -310,7 +315,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.md, gap: LayoutSpacing.lg,
   },
   empty: { width: '100%', maxWidth: 304, aspectRatio: 1, alignSelf: 'center' },
-  failure: { paddingTop: LayoutSpacing.xxl },
+  failureSpacer: { height: '16%' },
+  failure: { maxWidth: 296, gap: LayoutSpacing.sm },
+  failureArt: { width: '100%', aspectRatio: 546 / 570 },
   loading: { flex: 1, padding: LayoutSpacing.xxl, justifyContent: 'center', backgroundColor: LightColors.background },
   loadingCard: {
     width: '100%', maxWidth: 320, minHeight: 240, alignSelf: 'center', alignItems: 'center',
