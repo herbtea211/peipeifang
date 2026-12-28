@@ -28,22 +28,18 @@ export function PurchaseDetail({ list, name, locked, onBack, onEdit, onChangeNam
   const editing = name !== undefined;
   return (
     <>
-      <View>
-        <NavigationBar title={list.name} showTitle={!editing}
-          leftIcon="chevron-left" leftIconAccessibilityLabel="返回採購清單"
-          leftIconDisabled={locked} onLeftIconPress={onBack}
-          rightIcon={editing ? 'check' : 'edit'}
-          rightIconAccessibilityLabel={editing ? '儲存清單名稱' : '編輯清單名稱'}
-          rightIconDisabled={locked || (editing && (!name.trim() || name.trim() === list.name))}
-          onRightIconPress={editing ? onSaveName : onEdit} />
-        {editing && (
-          <View style={styles.name}>
-            <Input value={name} onChangeText={onChangeName} accessibilityLabel="採購清單名稱"
-              rightIcon="x" rightIconAccessibilityLabel="清除採購清單名稱" onRightIconPress={() => onChangeName('')}
-              disabled={locked} />
-          </View>
-        )}
-      </View>
+      <NavigationBar title={list.name}
+        titleContent={editing ? (
+          <Input value={name} onChangeText={onChangeName} accessibilityLabel="採購清單名稱"
+            rightIcon="x" rightIconAccessibilityLabel="清除採購清單名稱" onRightIconPress={() => onChangeName('')}
+            disabled={locked} />
+        ) : undefined}
+        leftIcon="chevron-left" leftIconAccessibilityLabel="返回採購清單"
+        leftIconDisabled={locked} onLeftIconPress={onBack}
+        rightIcon={editing ? 'check' : 'edit'}
+        rightIconAccessibilityLabel={editing ? '儲存清單名稱' : '編輯清單名稱'}
+        rightIconDisabled={locked || (editing && (!name.trim() || name.trim() === list.name))}
+        onRightIconPress={editing ? onSaveName : onEdit} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, editing && styles.inactive]}
         scrollEnabled={!editing && !locked}>
         <ThemedText accessibilityRole="header" style={Typography.button}>待採購</ThemedText>
@@ -77,7 +73,6 @@ const styles = StyleSheet.create({
     width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center',
     paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.md, gap: LayoutSpacing.sm,
   },
-  name: { position: 'absolute', top: 24, left: 54, right: 54 },
   inactive: { opacity: 0.3 },
   shadow: { ...Shadows.surface, borderRadius: BorderRadius.lg },
   group: { borderRadius: BorderRadius.lg, backgroundColor: LightColors.surface, overflow: 'hidden' },

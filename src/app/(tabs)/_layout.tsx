@@ -187,7 +187,7 @@ function UserTabs({ userId }: { userId: string }) {
                       style={[styles.tabIcon, { tintColor: color }]} />
                   ),
                   tabBarStyle: {
-                    backgroundColor: LightColors.backgroundElement,
+                    backgroundColor: LightColors.surface,
                     borderTopColor: LightColors.backgroundSelected,
                   },
                 }}>

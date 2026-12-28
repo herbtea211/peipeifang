@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PurchaseDetail } from '@/components/purchase-detail';
 import { PurchaseQuantityPicker } from '@/components/purchase-quantity-picker';
+import { RecipeSkeleton } from '@/components/recipe-skeleton';
 import { ThemedText } from '@/components/themed-text';
 import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
@@ -263,7 +264,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
             rightIconDisabled={locked || status !== 'ready' || recipes === null}
             onRightIconPress={() => { if (!isBackgroundLocked() && !operation.current) setStage('add'); }} />
           <ScrollView contentContainerStyle={styles.content}>
-            {status === 'loading' && <ActivityIndicator accessibilityLabel="載入採購清單中" color={LightColors.primary} />}
+            {status === 'loading' && <RecipeSkeleton page="index" label="載入採購清單中" />}
             {status === 'failed' && (
               <Pressable accessibilityRole="button" disabled={locked} onPress={() => void start()}>
                 <ThemedText themeColor="primary">重試</ThemedText>
@@ -336,8 +337,8 @@ function PurchaseJourney({ userId }: { userId: string }) {
           closePicker();
         }} />}
       {(generating || confirmUnknown) && <Modal presentationStyle="fullScreen" onRequestClose={() => {}}>
-        <View style={styles.loading} accessibilityViewIsModal>
-          <View style={styles.loadingCard}>
+        <View style={[styles.loading, !confirmUnknown && styles.generating]} accessibilityViewIsModal>
+          <View style={[styles.loadingCard, !confirmUnknown && styles.generatingCard]}>
             {confirmUnknown ? (
               <>
                 <ThemedText accessibilityLiveRegion="polite" style={Typography.button}>目前無法確認儲存結果</ThemedText>
@@ -371,6 +372,8 @@ const styles = StyleSheet.create({
   failure: { maxWidth: 296, gap: LayoutSpacing.sm },
   failureArt: { width: '100%', aspectRatio: 546 / 570 },
   loading: { flex: 1, padding: LayoutSpacing.xxl, justifyContent: 'center', backgroundColor: LightColors.background },
+  generating: { justifyContent: 'flex-start', paddingTop: '39%' },
+  generatingCard: { alignItems: 'flex-start', paddingHorizontal: LayoutSpacing.lg },
   loadingCard: {
     width: '100%', maxWidth: 320, minHeight: 240, alignSelf: 'center', alignItems: 'center',
     justifyContent: 'center', gap: LayoutSpacing.lg, backgroundColor: LightColors.surface, borderRadius: BorderRadius.xl,

@@ -13,6 +13,7 @@ import { LayoutSpacing, LightColors, Typography } from '@/constants/theme';
 export interface NavigationBarProps {
   title?: string;
   showTitle?: boolean;
+  titleContent?: ReactNode;
   leftIcon?: string;
   leftText?: string;
   leftTextDisabled?: boolean;
@@ -39,6 +40,7 @@ const heightTransition = { duration: 200, easing: Easing.bezier(0.42, 0, 0.58, 1
 export function NavigationBar({
   title,
   showTitle = true,
+  titleContent,
   leftIcon,
   leftText,
   leftTextDisabled = false,
@@ -95,7 +97,7 @@ export function NavigationBar({
         )}
       </View>
       <View style={styles.titleSlot}>
-        {showTitle && title !== undefined && (
+        {titleContent ?? (showTitle && title !== undefined && (
           <Text
             accessibilityRole="header"
             numberOfLines={1}
@@ -103,7 +105,7 @@ export function NavigationBar({
             style={styles.title}>
             {title}
           </Text>
-        )}
+        ))}
       </View>
       <View style={rightAction ? styles.actionSlot : leftText ? [styles.textSlot, styles.trailingTextSlot] : styles.iconSlot}>
         {rightAction ?? (rightLoading ? <ActivityIndicator accessibilityLabel="儲存中" color={LightColors.primary} /> : rightSymbol && (

@@ -3,7 +3,10 @@ import { AccessibilityInfo, Animated, StyleSheet, View } from 'react-native';
 
 import { BorderRadius, LayoutSpacing, LightColors, Typography } from '@/constants/theme';
 
-export function RecipeSkeleton({ page }: { page: 'index' | 'detail' | 'edit' }) {
+export function RecipeSkeleton({ page, label = '讀取配方' }: {
+  page: 'index' | 'detail' | 'edit';
+  label?: string;
+}) {
   const [opacity] = useState(() => new Animated.Value(1));
   const [reduceMotion, setReduceMotion] = useState(true);
 
@@ -35,7 +38,7 @@ export function RecipeSkeleton({ page }: { page: 'index' | 'detail' | 'edit' }) 
   }, [opacity, reduceMotion]);
 
   return (
-    <View accessible accessibilityRole="progressbar" accessibilityLabel="讀取配方" aria-busy={true}
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} aria-busy={true}
       pointerEvents="none">
       <Animated.View aria-hidden importantForAccessibility="no-hide-descendants" style={[styles.content, { opacity }]}>
         {page === 'edit' && <View style={styles.field} />}
