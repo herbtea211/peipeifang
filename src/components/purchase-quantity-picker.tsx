@@ -15,10 +15,11 @@ export function PurchaseQuantityPicker({ recipe, initial, onCancel, onConfirm }:
   onConfirm: (quantity: number) => void;
 }) {
   const [value, setValue] = useState(String(initial));
-  const quantity = parseRecipeQuantity(value);
+  const native = Platform.OS === 'ios' || Platform.OS === 'android';
+  const quantity = parseRecipeQuantity(value.replace(',', '.'));
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.overlay}>
+      <KeyboardAvoidingView behavior={Platform.select({ ios: 'padding', android: 'height' })} style={styles.overlay}>
         <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.sheet} accessibilityViewIsModal>
           <View style={styles.header}>
             <Pressable accessibilityRole="button" onPress={onCancel}>
@@ -33,7 +34,7 @@ export function PurchaseQuantityPicker({ recipe, initial, onCancel, onConfirm }:
           </View>
           <View style={styles.quantity}>
             <View style={styles.input}>
-              <Input value={value} onChangeText={setValue} keyboardType="decimal-pad" accessibilityLabel="採購製成數量" />
+              <Input value={value} onChangeText={setValue} keyboardType="decimal-pad" autoFocus={native} accessibilityLabel="採購製成數量" />
             </View>
             <ThemedText>{recipe.unit}</ThemedText>
           </View>

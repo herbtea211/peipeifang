@@ -4,7 +4,11 @@ import type { PurchaseItem, PurchaseList, PurchaseProduct } from '@/types/purcha
 
 const writes = new Map<string, Promise<void>>();
 
-export class PurchaseWriteUnknownError extends Error {}
+export class PurchaseWriteUnknownError extends Error {
+  constructor(readonly confirm: () => Promise<PurchaseList | undefined>, cause: unknown) {
+    super('Purchase list storage result is unknown', { cause });
+  }
+}
 
 function keyFor(userId: string) {
   if (!userId) throw new Error('Missing purchase list owner');
@@ -51,10 +55,14 @@ async function persistList(key: string, lists: PurchaseList[], expected: Purchas
     await AsyncStorage.setItem(key, JSON.stringify(lists));
     return expected;
   } catch (cause) {
-    const current = await readLists(key).catch(() => undefined);
-    const saved = current?.find(({ id }) => id === expected.id);
-    if (saved && JSON.stringify(saved) === JSON.stringify(expected)) return saved;
-    throw new PurchaseWriteUnknownError('Purchase list storage result is unknown', { cause });
+    async function confirm() {
+      const current = await readLists(key).catch(() => undefined);
+      const saved = current?.find(({ id }) => id === expected.id);
+      return saved && JSON.stringify(saved) === JSON.stringify(expected) ? saved : undefined;
+    }
+    const saved = await confirm();
+    if (saved) return saved;
+    throw new PurchaseWriteUnknownError(confirm, cause);
   }
 }
 

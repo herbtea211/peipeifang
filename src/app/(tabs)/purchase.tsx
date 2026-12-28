@@ -55,6 +55,9 @@ function PurchaseJourney({ userId }: { userId: string }) {
   const [name, setName] = useState<string>();
   const [working, setWorking] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [confirmUnknown, setConfirmUnknown] = useState<(() => Promise<boolean>)>();
+  const [checking, setChecking] = useState(false);
+  const confirming = useRef(false);
   const active = useRef(false);
   const operation = useRef<(() => void) | undefined>(undefined);
   const pickerLease = useRef<(() => void) | undefined>(undefined);
@@ -149,6 +152,33 @@ function PurchaseJourney({ userId }: { userId: string }) {
     setPicker(recipe);
   }
 
+  function holdUnknown(error: PurchaseWriteUnknownError, accept: (list: PurchaseList) => void) {
+    setConfirmUnknown(() => async () => {
+      const saved = await error.confirm();
+      if (!saved || !active.current) return false;
+      accept(saved);
+      const finish = operation.current;
+      operation.current = undefined;
+      finish?.();
+      setConfirmUnknown(undefined);
+      setGenerating(false);
+      setWorking(false);
+      return true;
+    });
+  }
+
+  async function checkUnknown() {
+    if (!confirmUnknown || confirming.current) return;
+    confirming.current = true;
+    setChecking(true);
+    try {
+      await confirmUnknown();
+    } finally {
+      confirming.current = false;
+      if (active.current) setChecking(false);
+    }
+  }
+
   async function generate() {
     if (operation.current || isBackgroundLocked()) return;
     const list = attemptedList.current ?? (draft && selected ? buildList(selected, draft.amount) : null);
@@ -159,18 +189,22 @@ function PurchaseJourney({ userId }: { userId: string }) {
     setWorking(true);
     setGenerating(true);
     attemptedList.current = list;
-    let unresolved = false;
-    try {
-      const saved = await savePurchaseList(userId, list);
-      if (!active.current) return;
+    function accept(saved: PurchaseList) {
       setLists((current) => [saved, ...current.filter(({ id }) => id !== saved.id)]);
       setDetailId(saved.id);
       setDraft(undefined);
       setStage('detail');
       attemptedList.current = undefined;
+    }
+    let unresolved = false;
+    try {
+      const saved = await savePurchaseList(userId, list);
+      if (active.current) accept(saved);
     } catch (error) {
-      unresolved = error instanceof PurchaseWriteUnknownError;
-      if (!unresolved && active.current) setStage('generate-error');
+      if (error instanceof PurchaseWriteUnknownError) {
+        unresolved = true;
+        if (active.current) holdUnknown(error, accept);
+      } else if (active.current) setStage('generate-error');
     } finally {
       if (!unresolved) {
         operation.current = undefined;
@@ -189,16 +223,21 @@ function PurchaseJourney({ userId }: { userId: string }) {
     if (!finish) return;
     operation.current = finish;
     setWorking(true);
+    function accept(updated: PurchaseList) {
+      setLists((current) => current.map((list) => list.id === updated.id ? updated : list));
+      if ('name' in change) setName(undefined);
+    }
     let unresolved = false;
     try {
       const updated = await updatePurchaseList(userId, detail.id, change);
       if (!active.current) return;
       if (!updated) throw new Error('Missing purchase list');
-      setLists((current) => current.map((list) => list.id === updated.id ? updated : list));
-      if ('name' in change) setName(undefined);
+      accept(updated);
     } catch (error) {
-      unresolved = error instanceof PurchaseWriteUnknownError;
-      if (!unresolved && active.current) showAlert('儲存失敗', '請重試一次');
+      if (error instanceof PurchaseWriteUnknownError) {
+        unresolved = true;
+        if (active.current) holdUnknown(error, accept);
+      } else if (active.current) showAlert('儲存失敗', '請重試一次');
     } finally {
       if (!unresolved) {
         operation.current = undefined;
@@ -296,11 +335,24 @@ function PurchaseJourney({ userId }: { userId: string }) {
           attemptedList.current = undefined;
           closePicker();
         }} />}
-      {generating && <Modal presentationStyle="fullScreen" onRequestClose={() => {}}>
+      {(generating || confirmUnknown) && <Modal presentationStyle="fullScreen" onRequestClose={() => {}}>
         <View style={styles.loading} accessibilityViewIsModal>
           <View style={styles.loadingCard}>
-            <ActivityIndicator size="large" accessibilityLabel="正在為您計算所需的材料" color={LightColors.primary} />
-            <ThemedText style={Typography.button}>正在為您計算所需的材料</ThemedText>
+            {confirmUnknown ? (
+              <>
+                <ThemedText accessibilityLiveRegion="polite" style={Typography.button}>目前無法確認儲存結果</ThemedText>
+                <Pressable accessibilityRole="button" disabled={checking} onPress={() => void checkUnknown()}>
+                  <ThemedText themeColor={checking ? 'mutedText' : 'primary'}>
+                    {checking ? '確認中' : '確認結果'}
+                  </ThemedText>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <ActivityIndicator size="large" accessibilityLabel="正在為您計算所需的材料" color={LightColors.primary} />
+                <ThemedText style={Typography.button}>正在為您計算所需的材料</ThemedText>
+              </>
+            )}
           </View>
         </View>
       </Modal>}
