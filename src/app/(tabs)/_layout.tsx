@@ -1,6 +1,6 @@
 import { router, Tabs, useNavigationContainerRef, usePathname } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AuthAttemptOverlay } from '@/components/auth-attempt-overlay';
@@ -182,7 +182,10 @@ function UserTabs({ userId }: { userId: string }) {
                   tabBarActiveTintColor: LightColors.primary,
                   tabBarInactiveTintColor: LightColors.mutedText,
                   tabBarLabelStyle: Typography.caption,
-                  tabBarIcon: () => null,
+                  tabBarIcon: ({ color }) => (
+                    <Image accessible={false} source={require('../../../assets/images/navigation/tab-list.png')}
+                      style={[styles.tabIcon, { tintColor: color }]} />
+                  ),
                   tabBarStyle: {
                     backgroundColor: LightColors.backgroundElement,
                     borderTopColor: LightColors.backgroundSelected,
@@ -214,6 +217,7 @@ function UserTabs({ userId }: { userId: string }) {
 }
 
 const styles = StyleSheet.create({
+  tabIcon: { width: 18, height: 19 },
   logoutToast: {
     position: 'absolute', alignSelf: 'center',
     paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.sm,
