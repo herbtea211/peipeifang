@@ -22,20 +22,9 @@ import { listPurchaseLists, PurchaseWriteUnknownError, savePurchaseList, updateP
 import type { PurchaseList } from '@/types/purchase';
 import type { Recipe } from '@/types/recipe';
 import { showAlert } from '@/utils/alert';
-import { buildSingleProductPurchase } from '@/utils/purchase-draft';
+import { buildProductPurchase, hasOverlappingPurchaseIngredients } from '@/utils/purchase-draft';
 
-type Draft = { recipeId: string; amount: number };
 type Stage = 'index' | 'add' | 'detail' | 'generate-error';
-
-function duplicateIngredients(recipe: Recipe) {
-  return new Set(recipe.ingredients.map(({ name }) => name.trim().toLowerCase())).size !== recipe.ingredients.length;
-}
-
-function buildList(recipe: Recipe, amount: number) {
-  const now = new Date();
-  const id = `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  return buildSingleProductPurchase(recipe, amount, id, now);
-}
 
 export default function PurchaseScreen() {
   const userId = useAuth().session?.user.id;
@@ -50,7 +39,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
   const registerGuard = useContext(RecipeTabGuardContext);
   const [lists, setLists] = useState<PurchaseList[]>([]);
   const [stage, setStage] = useState<Stage>('index');
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [picker, setPicker] = useState<Recipe>();
   const [detailId, setDetailId] = useState<string>();
   const [name, setName] = useState<string>();
@@ -64,7 +53,13 @@ function PurchaseJourney({ userId }: { userId: string }) {
   const pickerLease = useRef<(() => void) | undefined>(undefined);
   const prompting = useRef(false);
   const attemptedList = useRef<PurchaseList | undefined>(undefined);
-  const selected = recipes?.find(({ id }) => id === draft?.recipeId);
+  const availableRecipes = recipes?.filter(({ deletedAt }) => deletedAt === null) ?? [];
+  const selected = availableRecipes.flatMap((recipe) => {
+    const amount = draft.get(recipe.id);
+    return amount === undefined ? [] : [{ recipe, amount }];
+  });
+  const overlaps = hasOverlappingPurchaseIngredients(selected);
+  const canGenerate = selected.length > 0 && selected.length === draft.size && !overlaps;
   const detail = lists.find(({ id }) => id === detailId);
   const locked = working || backgroundLocked || logoutLocked;
 
@@ -90,7 +85,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
 
   const backToIndex = useCallback(() => {
     setStage('index');
-    setDraft(undefined);
+    setDraft(new Map());
     setName(undefined);
     attemptedList.current = undefined;
   }, []);
@@ -101,7 +96,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
       closePicker();
       return true;
     }
-    if (stage === 'add' && draft) {
+    if (stage === 'add' && draft.size > 0) {
       prompting.current = true;
       showAlert('現在返回將捨棄正在建立的清單，您確定要返回嗎？',
         undefined, [
@@ -118,7 +113,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
   }, [closePicker, draft, isBackgroundLocked, stage]);
 
   const disablePrevention = usePreventRemove(focused && (locked || !!picker ||
-    (stage === 'add' && !!draft) || (stage === 'detail' && name !== undefined && name !== detail?.name)), ({ repeat }) => {
+    (stage === 'add' && draft.size > 0) || (stage === 'detail' && name !== undefined && name !== detail?.name)), ({ repeat }) => {
     if (!leave(repeat)) repeat();
   });
 
@@ -182,7 +177,9 @@ function PurchaseJourney({ userId }: { userId: string }) {
 
   async function generate() {
     if (operation.current || isBackgroundLocked()) return;
-    const list = attemptedList.current ?? (draft && selected ? buildList(selected, draft.amount) : null);
+    const now = new Date();
+    const id = `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    const list = attemptedList.current ?? (canGenerate ? buildProductPurchase(selected, id, now) : null);
     if (!list) return;
     const finish = acquire();
     if (!finish) return;
@@ -193,7 +190,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
     function accept(saved: PurchaseList) {
       setLists((current) => [saved, ...current.filter(({ id }) => id !== saved.id)]);
       setDetailId(saved.id);
-      setDraft(undefined);
+      setDraft(new Map());
       setStage('detail');
       attemptedList.current = undefined;
     }
@@ -261,8 +258,8 @@ function PurchaseJourney({ userId }: { userId: string }) {
           <NavigationBar title="採購清單" leftText={native ? '登出' : undefined}
             leftTextDisabled={locked || !!sheetVisible || !focused} onLeftTextPress={() => requestLogout()}
             rightIcon="plus" rightIconAccessibilityLabel="新增採購清單"
-            rightIconDisabled={locked || status !== 'ready' || recipes === null}
-            onRightIconPress={() => { if (!isBackgroundLocked() && !operation.current) setStage('add'); }} />
+            rightIconDisabled={locked || status !== 'ready' || availableRecipes.length === 0}
+            onRightIconPress={() => { if (availableRecipes.length > 0 && status === 'ready' && !isBackgroundLocked() && !operation.current) setStage('add'); }} />
           <ScrollView contentContainerStyle={styles.content}>
             {status === 'loading' && <RecipeSkeleton page="index" label="載入採購清單中" />}
             {status === 'failed' && (
@@ -289,16 +286,16 @@ function PurchaseJourney({ userId }: { userId: string }) {
           <NavigationBar title="選擇成品" leftIcon="chevron-left" leftIconAccessibilityLabel="返回採購清單"
             leftIconDisabled={locked} onLeftIconPress={() => back(backToIndex)}
             rightIcon="check" rightIconAccessibilityLabel="生成採購清單"
-            rightIconDisabled={locked || !selected || duplicateIngredients(selected)}
+            rightIconDisabled={locked || !canGenerate}
             onRightIconPress={() => void generate()} />
           <ScrollView contentContainerStyle={styles.content}>
-            <ListGroup items={(recipes ?? []).map((recipe) => ({
+            <ListGroup items={availableRecipes.map((recipe) => ({
               id: recipe.id, label: recipe.name,
-              detail: draft?.recipeId === recipe.id ? String(draft.amount) : undefined,
-              rightIcon: draft?.recipeId === recipe.id ? 'check' : undefined,
+              detail: draft.has(recipe.id) ? String(draft.get(recipe.id)) : undefined,
+              rightIcon: draft.has(recipe.id) ? 'check' : undefined,
               onPress: locked ? undefined : () => pick(recipe),
             }))} />
-            {selected && duplicateIngredients(selected) && (
+            {overlaps && (
               <ThemedText>目前無法生成含同名原料的採購清單。</ThemedText>
             )}
           </ScrollView>
@@ -329,10 +326,10 @@ function PurchaseJourney({ userId }: { userId: string }) {
         </Modal>
       )}
       {picker && <PurchaseQuantityPicker recipe={picker}
-        initial={draft?.recipeId === picker.id ? draft.amount : picker.latestQuantity}
+        initial={draft.get(picker.id) ?? picker.latestQuantity}
         onCancel={closePicker} onConfirm={(amount) => {
           if (!pickerLease.current) return;
-          setDraft({ recipeId: picker.id, amount });
+          setDraft((current) => new Map(current).set(picker.id, amount));
           attemptedList.current = undefined;
           closePicker();
         }} />}
@@ -367,7 +364,7 @@ const styles = StyleSheet.create({
     width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center',
     paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.md, gap: LayoutSpacing.lg,
   },
-  empty: { width: '100%', maxWidth: 304, aspectRatio: 1, alignSelf: 'center' },
+  empty: { width: '84%', maxWidth: 300, aspectRatio: 1, alignSelf: 'center', marginTop: LayoutSpacing.xxl },
   failureSpacer: { height: '16%' },
   failure: { maxWidth: 296, gap: LayoutSpacing.sm },
   failureArt: { width: '100%', aspectRatio: 546 / 570 },

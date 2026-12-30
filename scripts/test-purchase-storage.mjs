@@ -72,7 +72,7 @@ test('a lost write acknowledgement only succeeds with matching stored data, with
   assert.equal(writes, 2);
 });
 
-test('one selected recipe scales from the original yield and ambiguous duplicates cannot generate', () => {
+test('purchase scales each selected recipe independently and blocks overlapping ingredients', async () => {
   const source = readFileSync(new URL('../src/utils/purchase-draft.ts', import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
@@ -86,11 +86,29 @@ test('one selected recipe scales from the original yield and ambiguous duplicate
     ingredients: [{ id: 'flour', name: '麵粉', quantity: 120, unit: 'g' }],
   };
   const at = new Date(2026, 11, 21);
-  const list = exports.buildSingleProductPurchase(recipe, 6, 'id', at);
+  const list = exports.buildProductPurchase([{ recipe, amount: 6 }], 'id', at);
   assert.equal(list.name, '採購清單-2026/12/21');
   assert.equal(list.items[0].amount, 360);
   assert.equal(list.products[0].amount, 6);
-  assert.equal(exports.buildSingleProductPurchase({
+  const soup = { ...recipe, id: 'soup', ingredients: [{ id: 'flour', name: '水', quantity: 200, unit: 'ml' }] };
+  const selections = [{ recipe, amount: 6 }, { recipe: soup, amount: 4 }];
+  const combined = exports.buildProductPurchase(selections, 'multi', at);
+  assert.equal(combined.products[0].amount, 6);
+  assert.equal(combined.products[1].amount, 4);
+  assert.equal(combined.items[0].amount, 360);
+  assert.equal(combined.items[1].amount, 400);
+  assert.notEqual(combined.items[0].id, combined.items[1].id);
+  const edited = exports.buildProductPurchase([{ recipe, amount: 8 }, selections[1]], 'multi', at);
+  assert.equal(edited.items[0].amount, 480);
+  assert.equal(edited.items[1].amount, 400);
+  assert.equal(edited.products[1].amount, 4);
+  const service = setup();
+  await service.savePurchaseList('owner', edited);
+  const [reopened] = await service.listPurchaseLists('owner');
+  assert.deepEqual(Array.from(reopened.products, ({ amount }) => amount), [8, 4]);
+  assert.deepEqual(Array.from(reopened.items, ({ amount }) => amount), [480, 400]);
+  assert.equal(exports.buildProductPurchase([{ recipe, amount: 6 }, { recipe: { ...recipe, id: 'other' }, amount: 4 }], 'id', at), null);
+  assert.equal(exports.buildProductPurchase([{ recipe: {
     ...recipe, ingredients: [...recipe.ingredients, { id: 'second', name: ' 麵粉 ', quantity: 5, unit: 'g' }],
-  }, 6, 'id', at), null);
+  }, amount: 6 }], 'id', at), null);
 });
