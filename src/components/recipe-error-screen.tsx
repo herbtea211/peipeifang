@@ -33,7 +33,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: LayoutSpacing.lg,
     backgroundColor: LightColors.background,
   },
-  image: { width: '100%', maxWidth: 352, aspectRatio: 1 },
+  image: { width: '88%', maxWidth: 352, aspectRatio: 1 },
   embedded: { paddingTop: LayoutSpacing.lg },
   message: { ...Typography.body, color: LightColors.text, textAlign: 'center', marginTop: -LayoutSpacing.xxl },
   retry: { color: LightColors.primary, textDecorationLine: 'underline' },

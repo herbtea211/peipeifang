@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 
-export type BottomSheetOptions = { onRequestClose: () => void; customHeader?: boolean };
+export type BottomSheetOptions = { onRequestClose: () => void; onShow?: () => void; customHeader?: boolean };
 
 export const BottomSheetContext = createContext<{
   open: (content: ReactNode, options?: BottomSheetOptions) => void;

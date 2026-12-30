@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useLayoutEffect, useState, type Ref, type ComponentRef } from 'react';
+import { StyleSheet, View, type TextInput } from 'react-native';
 
 import { RecipeFields } from '@/components/recipe-fields';
 import { NavigationBar } from '@/components/ui/navigation-bar';
@@ -8,10 +8,11 @@ import type { IngredientDraft } from '@/types/recipe';
 import { showAlert } from '@/utils/alert';
 import { validRecipeFields } from '@/utils/recipe-validation';
 
-export function RecipeIngredientSheet({ initial, editing, addingRecipe = false, close, confirm, registerClose }: {
+export function RecipeIngredientSheet({ initial, editing, addingRecipe = false, nameInputRef, close, confirm, registerClose }: {
   initial: IngredientDraft;
   editing: boolean;
   addingRecipe?: boolean;
+  nameInputRef?: Ref<ComponentRef<typeof TextInput>>;
   close: () => void;
   confirm: (ingredient: IngredientDraft) => void;
   registerClose: (request: () => void) => void;
@@ -51,7 +52,7 @@ export function RecipeIngredientSheet({ initial, editing, addingRecipe = false, 
         }}
       />
       <View style={styles.fields}>
-        <RecipeFields fields={fields} ingredient addingRecipe={addingRecipe}
+        <RecipeFields fields={fields} ingredient addingRecipe={addingRecipe} nameInputRef={nameInputRef}
           onChange={(next) => setFields({ ...next, id: initial.id })} />
       </View>
     </View>

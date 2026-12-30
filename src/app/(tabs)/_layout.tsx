@@ -197,6 +197,7 @@ function UserTabs({ userId }: { userId: string }) {
               <BottomSheet
                 visible={sheet !== null}
                 customHeader={sheet?.options?.customHeader}
+                onShow={sheet?.options?.onShow}
                 onClose={sheet?.options?.onRequestClose ?? (() => openSheet(null))}>
                 {sheet?.content}
               </BottomSheet>

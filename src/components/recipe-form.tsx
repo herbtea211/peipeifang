@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useNavigation, usePreventRemove, useRoute, type NativeStackNavigationProp } from 'expo-router';
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { createRef, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, Keyboard, Modal, Platform, ScrollView, StyleSheet, View, type TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -11,7 +11,7 @@ import { RecipeIngredientSheet } from '@/components/recipe-ingredient-sheet';
 import { Button } from '@/components/ui/button';
 import { getIconSymbol, Icon } from '@/components/ui/icon';
 import { NavigationBar } from '@/components/ui/navigation-bar';
-import { BorderRadius, LayoutSpacing, LightColors, MaxContentWidth } from '@/constants/theme';
+import { BorderRadius, LayoutSpacing, LightColors, MaxContentWidth, Typography } from '@/constants/theme';
 import { useRecipeData } from '@/hooks/recipe-data-context';
 import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
 import { RecipeDetailHandoffContext } from '@/hooks/recipe-detail-handoff';
@@ -187,7 +187,9 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   function ingredientSheet(existing?: IngredientDraft) {
     if (pending.current || isBackgroundLocked() || sheetClose.current) return;
     Keyboard.dismiss();
+    const nameInputRef = createRef<ComponentRef<typeof TextInput>>();
     const close = () => {
+      Keyboard.dismiss();
       sheetClose.current = null;
       setSheetOpen(false);
       openSheet(null);
@@ -199,6 +201,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         initial={existing ?? { id: newId(), name: '', quantity: '', unit: 'g' }}
         editing={!!existing}
         addingRecipe={!recipeId}
+        nameInputRef={nameInputRef}
         close={close}
         registerClose={(request) => { sheetClose.current = request; }}
         confirm={(ingredient) => {
@@ -211,7 +214,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
           close();
         }}
       />,
-      { customHeader: true, onRequestClose: () => sheetClose.current?.() },
+      { customHeader: true, onShow: () => nameInputRef.current?.focus(), onRequestClose: () => sheetClose.current?.() },
     );
   }
 
@@ -586,7 +589,10 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
           if (!pending.current && !isBackgroundLocked()) setDraft((current) => ({ ...current, ...fields }));
         }} />
         <View style={styles.add}>
-          <Button label="新增材料" disabled={locked || dragging} onPress={() => ingredientSheet()} />
+          <View style={styles.addButton}>
+            <Button label="新增材料" disabled={locked || dragging} onPress={() => ingredientSheet()} />
+          </View>
+          {!recipeId && <ThemedText themeColor="textSecondary" style={Typography.caption}>＊至少新增一筆原料</ThemedText>}
         </View>
         <RecipeIngredientList
           items={draft.ingredients}
@@ -640,5 +646,6 @@ const styles = StyleSheet.create({
   failureNotice: { position: 'absolute', bottom: LayoutSpacing.xl, alignSelf: 'center',
     paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.sm,
     borderRadius: BorderRadius.xl, backgroundColor: LightColors.surface },
-  add: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: LayoutSpacing.xxl },
+  add: { alignItems: 'center', gap: LayoutSpacing.md, marginTop: LayoutSpacing.xxl },
+  addButton: { flexDirection: 'row' },
 });

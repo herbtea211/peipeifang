@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
   actionSlot: { flexShrink: 0, alignItems: 'flex-end', justifyContent: 'center' },
   textSlot: { width: LayoutSpacing.xxl + LayoutSpacing.lg, minHeight: 24, justifyContent: 'center' },
   trailingTextSlot: { alignItems: 'flex-end' },
-  actionText: { ...Typography.title, color: LightColors.primary },
+  actionText: { ...Typography.button, color: LightColors.primary },
   actionDisabled: { color: LightColors.buttonDisabled },
   titleSlot: { flex: 1, minWidth: 0 },
   title: {

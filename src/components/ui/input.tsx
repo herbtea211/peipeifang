@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type Ref, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { getIconSymbol, Icon } from '@/components/ui/icon';
@@ -20,6 +20,7 @@ export type InputProps = Pick<
   | 'accessibilityLabel'
 > & {
   value: string;
+  inputRef?: Ref<ComponentRef<typeof TextInput>>;
   onChangeText: (text: string) => void;
   rightIcon?: string;
   rightIconAccessibilityLabel?: string;
@@ -40,6 +41,7 @@ export function Input({
   error = false,
   onFocus,
   onBlur,
+  inputRef,
   ...inputProps
 }: InputProps) {
   const [focused, setFocused] = useState(false);
@@ -52,6 +54,7 @@ export function Input({
       <View style={[styles.container, disabled ? styles.disabled : showFocus ? Shadows.inputFocus : Shadows.surface]}>
         <TextInput
           {...inputProps}
+          ref={inputRef}
           style={[styles.input, disabled && styles.disabledText]}
           placeholderTextColor={LightColors.placeholder}
           editable={!disabled}

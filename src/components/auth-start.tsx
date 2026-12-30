@@ -48,6 +48,6 @@ export function AuthStart({ failed, onRetry, onReady }: {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', backgroundColor: LightColors.background },
-  image: { width: '100%', maxWidth: Platform.OS === 'android' ? 240 : 360, aspectRatio: 1, alignSelf: 'center' },
+  image: { width: '88%', maxWidth: Platform.OS === 'android' ? 240 : 360, aspectRatio: 1, alignSelf: 'center' },
   status: { alignItems: 'center', gap: LayoutSpacing.md },
 });

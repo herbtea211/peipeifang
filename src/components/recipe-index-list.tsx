@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
   },
   emptyContent: { flexGrow: 1 },
   emptyMessage: { alignItems: 'center' },
-  empty: { width: '100%', maxWidth: 304, aspectRatio: 1, marginBottom: -LayoutSpacing.xl },
+  empty: { width: '84%', maxWidth: 304, aspectRatio: 1, marginBottom: -LayoutSpacing.xl },
   emptyLabel: { ...Typography.body, textAlign: 'center' },
   groupShadow: {
     position: 'absolute', left: 0, right: 0, top: 0, borderRadius: BorderRadius.lg,

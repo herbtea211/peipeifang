@@ -1,25 +1,32 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useRef, useState, type Ref, type ComponentRef } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextInput } from 'react-native';
 
+import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Menu } from '@/components/ui/menu';
 import { formatAddRecipeUnit, formatRecipeYieldUnit, recipeUnits } from '@/constants/recipe-units';
-import { LayoutSpacing } from '@/constants/theme';
+import { LayoutSpacing, Typography } from '@/constants/theme';
 import type { IngredientDraft } from '@/types/recipe';
 
 type Fields = Omit<IngredientDraft, 'id'>;
 
 export function RecipeFields({ fields, onChange, ingredient = false, disabled = false, originalName,
-  addingRecipe = false }: {
+  addingRecipe = false, nameInputRef }: {
   fields: Fields;
   onChange: (fields: Fields) => void;
   ingredient?: boolean;
   disabled?: boolean;
   originalName?: string;
   addingRecipe?: boolean;
+  nameInputRef?: Ref<ComponentRef<typeof TextInput>>;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number; width: number; height: number }>();
+  const trigger = useRef<ComponentRef<typeof View>>(null);
+  const window = useWindowDimensions();
+  const menuWidth = 120;
+  const menuHeight = 216;
+  const showRequiredHint = addingRecipe || ingredient;
   const [quantityError, setQuantityError] = useState('');
   const ingredientLabel = addingRecipe ? '原料' : '材料';
   const nameLabel = ingredient ? `${ingredientLabel}名稱` : '配方名稱';
@@ -36,7 +43,10 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
 
   return (
     <View style={styles.fields}>
-      <Input
+      <View style={styles.name}>
+        {showRequiredHint && <ThemedText themeColor="textSecondary" style={Typography.caption}>＊以下欄位皆必填</ThemedText>}
+        <Input
+        inputRef={nameInputRef}
         value={fields.name}
         onChangeText={(name) => {
           if (name.length <= (ingredient ? 20 : 30) || name === originalName ||
@@ -45,12 +55,13 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
         maxLength={ingredient ? 20 : Math.max(30, originalName === fields.name ? fields.name.length : 0)}
         placeholder={nameLabel}
         accessibilityLabel={nameLabel}
-        autoFocus={addingRecipe}
+        autoFocus={addingRecipe && !nameInputRef}
         disabled={disabled}
         rightIcon="x"
         rightIconAccessibilityLabel={`清除${nameLabel}`}
         onRightIconPress={() => onChange({ ...fields, name: '' })}
-      />
+        />
+      </View>
       <View style={styles.quantityRow}>
         <View style={styles.quantity}>
           <Input
@@ -69,25 +80,44 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
             onRightIconPress={() => changeQuantity('')}
           />
         </View>
-        <Button
+        <View ref={trigger} collapsable={false}>
+          <Button
           level="secondary"
           label={formatUnit?.(fields.unit) ?? fields.unit}
-          rightIcon="chevron-down"
+          rightIcon={menuAnchor ? 'chevron-up' : 'chevron-down'}
           accessibilityLabel={ingredient ? `${ingredientLabel}單位` : '製成單位'}
           disabled={disabled}
-          onPress={() => setMenuOpen((open) => !open)}
-        />
+          onPress={() => trigger.current?.measureInWindow((x, y, width, height) => setMenuAnchor({ x, y, width, height }))}
+          />
+        </View>
       </View>
-      {menuOpen && !disabled && (
-        <Menu groups={recipeUnits.map((group) => group.map((unit) => ({
+      {menuAnchor && !disabled && (
+        <Modal transparent statusBarTranslucent navigationBarTranslucent onRequestClose={() => setMenuAnchor(undefined)}>
+          <View style={styles.menuOverlay} accessibilityViewIsModal>
+            <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="關閉單位選單"
+              onPress={() => setMenuAnchor(undefined)} />
+            <View style={[styles.menu, {
+              width: menuWidth,
+              left: Math.max(LayoutSpacing.sm, Math.min(menuAnchor.x + menuAnchor.width - menuWidth,
+                window.width - menuWidth - LayoutSpacing.sm)),
+              top: menuAnchor.y + menuAnchor.height + LayoutSpacing.sm + menuHeight <= window.height
+                ? menuAnchor.y + menuAnchor.height + LayoutSpacing.sm
+                : Math.max(LayoutSpacing.sm, menuAnchor.y - menuHeight - LayoutSpacing.sm),
+            }]}>
+              <ScrollView style={{ maxHeight: menuHeight }} nestedScrollEnabled keyboardShouldPersistTaps="always">
+                <Menu groups={recipeUnits.map((group) => group.map((unit) => ({
           ...unit,
           label: formatUnit?.(unit.id, unit.label) ?? unit.label,
           selected: fields.unit === unit.id,
           onPress: () => {
             onChange({ ...fields, unit: unit.id });
-            setMenuOpen(false);
+            setMenuAnchor(undefined);
           },
-        })))} />
+                })))} />
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
       )}
     </View>
   );
@@ -104,6 +134,9 @@ function getQuantityError(quantity: string) {
 
 const styles = StyleSheet.create({
   fields: { gap: LayoutSpacing.xxl },
+  name: { gap: LayoutSpacing.sm },
   quantityRow: { flexDirection: 'row', alignItems: 'center', gap: LayoutSpacing.lg },
   quantity: { flex: 1, minWidth: 0 },
+  menuOverlay: { flex: 1 },
+  menu: { position: 'absolute', borderRadius: LayoutSpacing.md, overflow: 'hidden' },
 });
