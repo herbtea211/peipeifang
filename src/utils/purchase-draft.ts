@@ -1,6 +1,6 @@
 import type { PurchaseList } from '@/types/purchase';
 import type { Recipe } from '@/types/recipe';
-import { parseRecipeQuantity } from '@/utils/recipe-validation';
+import { isPurchaseQuantity, parseRecipeQuantity } from '@/utils/recipe-validation';
 
 type Selection = { recipe: Recipe; amount: number };
 
@@ -12,7 +12,7 @@ export function hasOverlappingPurchaseIngredients(selections: Selection[]) {
 
 export function buildProductPurchase(selections: Selection[], id: string, at: Date): PurchaseList | null {
   if (!id || !Number.isFinite(at.getTime()) || selections.length === 0 ||
-      selections.some(({ recipe, amount }) => parseRecipeQuantity(String(amount)) === null ||
+      selections.some(({ recipe, amount }) => !isPurchaseQuantity(amount) ||
         recipe.deletedAt !== null || recipe.ingredients.length === 0 ||
         parseRecipeQuantity(String(recipe.originalQuantity)) === null) ||
       hasOverlappingPurchaseIngredients(selections)) return null;

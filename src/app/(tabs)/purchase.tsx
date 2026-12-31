@@ -21,6 +21,7 @@ import { BottomSheetContext } from '@/hooks/use-bottom-sheet';
 import { listPurchaseLists, PurchaseWriteUnknownError, savePurchaseList, updatePurchaseList } from '@/services/mock-purchase';
 import type { PurchaseList } from '@/types/purchase';
 import type { Recipe } from '@/types/recipe';
+import { formatQuantity } from '@/utils/recipe-conversion';
 import { showAlert } from '@/utils/alert';
 import { buildProductPurchase, hasOverlappingPurchaseIngredients } from '@/utils/purchase-draft';
 
@@ -289,12 +290,15 @@ function PurchaseJourney({ userId }: { userId: string }) {
             rightIconDisabled={locked || !canGenerate}
             onRightIconPress={() => void generate()} />
           <ScrollView contentContainerStyle={styles.content}>
-            <ListGroup items={availableRecipes.map((recipe) => ({
-              id: recipe.id, label: recipe.name,
-              detail: draft.has(recipe.id) ? String(draft.get(recipe.id)) : undefined,
-              rightIcon: draft.has(recipe.id) ? 'check' : undefined,
-              onPress: locked ? undefined : () => pick(recipe),
-            }))} />
+            <ListGroup items={availableRecipes.map((recipe) => {
+              const amount = draft.get(recipe.id);
+              return {
+                id: recipe.id, label: recipe.name,
+                detail: amount === undefined ? undefined : formatQuantity(amount),
+                rightIcon: amount === undefined ? undefined : 'check',
+                onPress: locked ? undefined : () => pick(recipe),
+              };
+            })} />
             {overlaps && (
               <ThemedText>目前無法生成含同名原料的採購清單。</ThemedText>
             )}

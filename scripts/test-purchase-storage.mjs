@@ -79,6 +79,7 @@ test('purchase scales each selected recipe independently and blocks overlapping 
   });
   const exports = {};
   runInNewContext(outputText, { exports, require: () => ({
+    isPurchaseQuantity: (amount) => amount >= 0.1 && amount <= 999.9 && Number.isInteger(amount * 10),
     parseRecipeQuantity: (amount) => Number(amount) > 0 ? Number(amount) : null,
   }) });
   const recipe = {
@@ -107,6 +108,16 @@ test('purchase scales each selected recipe independently and blocks overlapping 
   const [reopened] = await service.listPurchaseLists('owner');
   assert.deepEqual(Array.from(reopened.products, ({ amount }) => amount), [8, 4]);
   assert.deepEqual(Array.from(reopened.items, ({ amount }) => amount), [480, 400]);
+  const fractionalRecipe = {
+    ...recipe, id: 'fractional', originalQuantity: 3,
+    ingredients: [{ id: 'sugar', name: '糖', quantity: 1.234, unit: 'g' }],
+  };
+  const fractional = exports.buildProductPurchase([{ recipe: fractionalRecipe, amount: 0.1 }], 'precise', at);
+  await service.savePurchaseList('owner', fractional);
+  const restored = (await service.listPurchaseLists('owner')).find(({ id }) => id === 'precise');
+  assert.equal(restored.items[0].amount, 1.234 * 0.1 / 3);
+  assert.equal(restored.products[0].amount, 0.1);
+  assert.equal(exports.buildProductPurchase([{ recipe, amount: 0.01 }], 'bad', at), null);
   assert.equal(exports.buildProductPurchase([{ recipe, amount: 6 }, { recipe: { ...recipe, id: 'other' }, amount: 4 }], 'id', at), null);
   assert.equal(exports.buildProductPurchase([{ recipe: {
     ...recipe, ingredients: [...recipe.ingredients, { id: 'second', name: ' 麵粉 ', quantity: 5, unit: 'g' }],

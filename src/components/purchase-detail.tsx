@@ -6,13 +6,13 @@ import { Input } from '@/components/ui/input';
 import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { BorderRadius, LayoutSpacing, LightColors, MaxContentWidth, Shadows, Typography } from '@/constants/theme';
+import { formatQuantity } from '@/utils/recipe-conversion';
 import type { PurchaseList } from '@/types/purchase';
 
 const checkIcon = getIconSymbol('check')!;
 
 function displayAmount(amount: number, unit: string) {
-  const rounded = Math.round(amount * 1000) / 1000;
-  return `${rounded || '<0.001'} ${unit}`;
+  return `${formatQuantity(amount)} ${unit}`;
 }
 
 export function PurchaseDetail({ list, name, locked, onBack, onEdit, onChangeName, onSaveName, onToggle }: {

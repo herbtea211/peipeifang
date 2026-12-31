@@ -25,7 +25,7 @@ import { resolveRecipeQuantityDeparture, type RecipeQuantityDepartureResult } fr
 import type { Recipe, RecipeReadResult } from '@/types/recipe';
 import { showNativeResultConfirmation } from '@/utils/alert';
 import { formatConvertedQuantity } from '@/utils/recipe-conversion';
-import { parseRecipeQuantity } from '@/utils/recipe-validation';
+import { canEnterRecipeQuantity, parseRecipeQuantity } from '@/utils/recipe-validation';
 
 const recipeIndex = { name: 'index' };
 const purchaseTab = { name: 'purchase' };
@@ -348,7 +348,7 @@ function Detail({ userId, id }: { userId: string; id: string }) {
   );
 
   function changeQuantity(value: string) {
-    if (leaving.current || !canInteract()) return;
+    if (leaving.current || !canInteract() || !canEnterRecipeQuantity(value)) return;
     current.current.input = value;
     setInput(value);
   }

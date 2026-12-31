@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Menu } from '@/components/ui/menu';
 import { formatAddRecipeUnit, formatRecipeYieldUnit, recipeUnits } from '@/constants/recipe-units';
 import { LayoutSpacing, Typography } from '@/constants/theme';
+import { canEnterRecipeQuantity } from '@/utils/recipe-validation';
 import type { IngredientDraft } from '@/types/recipe';
 
 type Fields = Omit<IngredientDraft, 'id'>;
@@ -35,10 +36,8 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
   const formatUnit = addingRecipe ? formatAddRecipeUnit : ingredient ? undefined : formatRecipeYieldUnit;
 
   function changeQuantity(quantity: string) {
-    if (addingRecipe) {
-      if (!/^\d*(?:\.\d{0,3})?$/.test(quantity)) return;
-      setQuantityError(quantity.endsWith('.') ? '' : getQuantityError(quantity));
-    }
+    if (!canEnterRecipeQuantity(quantity)) return;
+    setQuantityError(quantity.endsWith('.') ? '' : getQuantityError(quantity));
     onChange({ ...fields, quantity });
   }
 
@@ -69,10 +68,10 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
           <Input
             value={fields.quantity}
             onChangeText={changeQuantity}
-            onBlur={addingRecipe ? () => setQuantityError(getQuantityError(fields.quantity)) : undefined}
-            helperText={addingRecipe ? quantityError : undefined}
-            overlayHelper={addingRecipe}
-            error={addingRecipe && !!quantityError}
+            onBlur={() => setQuantityError(getQuantityError(fields.quantity))}
+            helperText={quantityError}
+            overlayHelper
+            error={!!quantityError}
             keyboardType="decimal-pad"
             placeholder={ingredient && addingRecipe ? '數量' : quantityLabel}
             accessibilityLabel={quantityLabel}
@@ -130,7 +129,7 @@ function getQuantityError(quantity: string) {
   if (!quantity) return '';
   if (quantity.endsWith('.')) return '請輸入完整數量';
   const value = Number(quantity);
-  if (value < 0.001) return '數量不得小於 0.001';
+  if (value <= 0) return '數量不得小於 0.1';
   if (value > 999999.999) return '數量不得大於 999999.999';
   return '';
 }

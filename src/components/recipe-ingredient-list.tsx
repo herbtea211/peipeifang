@@ -8,6 +8,7 @@ import { getIconSymbol, Icon } from '@/components/ui/icon';
 import { ListItem } from '@/components/ui/list-item';
 import { formatAddRecipeUnit } from '@/constants/recipe-units';
 import { BorderRadius, LayoutSpacing, LightColors, Shadows } from '@/constants/theme';
+import { formatQuantity } from '@/utils/recipe-conversion';
 import type { IngredientDraft } from '@/types/recipe';
 
 type RowLayout = { y: number; height: number };
@@ -206,7 +207,7 @@ function IngredientRow({ item, unitLabel, disabled, canReorder, dragging, suspen
       style={[motion, dragging && styles.lifted]}>
       <ListItem
         label={item.name}
-        detail={`${item.quantity} ${unitLabel}`}
+        detail={`${formatQuantity(Number(item.quantity))} ${unitLabel}`}
         rightIcon="edit"
         actionLabel={`編輯 ${item.name}`}
         onPress={disabled ? undefined : () => { if (!suspended && !capture.current) onEdit(); }}
