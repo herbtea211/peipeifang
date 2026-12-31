@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useFocusEffect, useIsFocused, usePreventRemove } from 'expo-router';
-import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,6 +8,7 @@ import { PurchaseDetail } from '@/components/purchase-detail';
 import { PurchaseQuantityPicker } from '@/components/purchase-quantity-picker';
 import { RecipeSkeleton } from '@/components/recipe-skeleton';
 import { ThemedText } from '@/components/themed-text';
+import { Button } from '@/components/ui/button';
 import { ListGroup } from '@/components/ui/list-group';
 import { NavigationBar } from '@/components/ui/navigation-bar';
 import { BorderRadius, LayoutSpacing, LightColors, MaxContentWidth, Typography } from '@/constants/theme';
@@ -15,15 +16,22 @@ import { useAuth } from '@/hooks/use-auth';
 import { useReadRound } from '@/hooks/use-read-round';
 import { useRecipeData } from '@/hooks/recipe-data-context';
 import { useRecipeDetailDestination } from '@/hooks/recipe-detail-handoff';
+import { RecipeNoticeContext } from '@/hooks/recipe-notice-context';
 import { RecipeOperationContext } from '@/hooks/recipe-operation-context';
 import { RecipeTabGuardContext } from '@/hooks/recipe-tab-guard';
 import { BottomSheetContext } from '@/hooks/use-bottom-sheet';
-import { listPurchaseLists, PurchaseWriteUnknownError, savePurchaseList, updatePurchaseList } from '@/services/mock-purchase';
+import {
+  confirmPurchaseDeletion, deletePurchaseList, listPurchaseLists, PurchaseDeletionStaleError, PurchaseDeletionUnknownError, PurchaseWriteUnknownError,
+  restorePurchaseList, savePurchaseList, updatePurchaseList,
+} from '@/services/mock-purchase';
 import type { PurchaseList } from '@/types/purchase';
 import type { Recipe } from '@/types/recipe';
+import { waitForApi } from '@/utils/api-wait';
 import { formatQuantity } from '@/utils/recipe-conversion';
-import { showAlert } from '@/utils/alert';
+import { showAlert, showNativeResultConfirmation } from '@/utils/alert';
 import { buildProductPurchase, hasOverlappingPurchaseIngredients } from '@/utils/purchase-draft';
+
+type ListDeletion = { id: string; token: string; kind: 'delete' | 'restore'; retried: boolean };
 
 type Stage = 'index' | 'add' | 'detail' | 'generate-error';
 
@@ -36,6 +44,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
   const focused = useIsFocused();
   const { recipes } = useRecipeData();
   const { acquire, backgroundLocked, isBackgroundLocked, logoutLocked, requestLogout } = useContext(RecipeOperationContext);
+  const notify = useContext(RecipeNoticeContext);
   const sheetVisible = useContext(BottomSheetContext)?.visible;
   const registerGuard = useContext(RecipeTabGuardContext);
   const [lists, setLists] = useState<PurchaseList[]>([]);
@@ -47,10 +56,16 @@ function PurchaseJourney({ userId }: { userId: string }) {
   const [working, setWorking] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [confirmUnknown, setConfirmUnknown] = useState<(() => Promise<boolean>)>();
+  const [deleting, setDeleting] = useState(false);
+  const [deletionUnknown, setDeletionUnknown] = useState<(() => Promise<boolean>)>();
+  const [deletionQueue, setDeletionQueue] = useState<ListDeletion[]>([]);
+  const queuedDeletion = deletionQueue[0];
+  const [deletionCompletion, setDeletionCompletion] = useState<(() => void)>();
   const [checking, setChecking] = useState(false);
   const confirming = useRef(false);
   const active = useRef(false);
   const operation = useRef<(() => void) | undefined>(undefined);
+  const deletionPrompt = useRef<(() => void) | undefined>(undefined);
   const pickerLease = useRef<(() => void) | undefined>(undefined);
   const prompting = useRef(false);
   const attemptedList = useRef<PurchaseList | undefined>(undefined);
@@ -72,6 +87,8 @@ function PurchaseJourney({ userId }: { userId: string }) {
     void start();
     return () => {
       active.current = false;
+      deletionPrompt.current?.();
+      deletionPrompt.current = undefined;
       pickerLease.current?.();
       operation.current?.();
     };
@@ -92,7 +109,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
   }, []);
 
   const leave = useCallback((proceed: () => void) => {
-    if (operation.current || isBackgroundLocked() || prompting.current) return true;
+    if (deletionPrompt.current || operation.current || isBackgroundLocked() || prompting.current) return true;
     if (pickerLease.current) {
       closePicker();
       return true;
@@ -128,7 +145,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
 
     registerGuard(switchTab);
     const back = Platform.OS === 'android' ? BackHandler.addEventListener('hardwareBackPress', () => {
-      if (operation.current || isBackgroundLocked()) return true;
+      if (deletionPrompt.current || operation.current || isBackgroundLocked()) return true;
       if (stage === 'index') return false;
       const exit = stage === 'detail' && name !== undefined ? () => setName(undefined) : backToIndex;
       if (!leave(exit)) exit();
@@ -260,6 +277,171 @@ function PurchaseJourney({ userId }: { userId: string }) {
     }
   }
 
+  const offerDeletion = useCallback((intent: ListDeletion) => {
+    if (active.current) setDeletionQueue((current) =>
+      current.some(({ token, kind }) => token === intent.token && kind === intent.kind) ? current : [...current, intent]);
+  }, []);
+
+  const runListDeletion = useCallback(async (intent: ListDeletion, release: () => void) => {
+    operation.current = release;
+    setWorking(true);
+    setDeleting(true);
+
+    let completed = false;
+    const isCurrent = () => !completed && active.current && operation.current === release;
+    function complete(result?: PurchaseList[], stale = false) {
+      if (!isCurrent()) return;
+      completed = true;
+      const current = result?.find(({ id }) => id === intent.id);
+      if (result) setLists(result);
+      setDeletionUnknown(undefined);
+      setDeleting(false);
+      setDeletionCompletion(() => () => {
+        operation.current = undefined;
+        release();
+        setWorking(false);
+        if (stale) return;
+        if (!result) {
+          notify(intent.kind === 'delete' ? '刪除失敗' : '復原失敗', intent.retried ? undefined : {
+            label: '重試', onPress: () => offerDeletion({ ...intent, retried: true }),
+          });
+        } else if (intent.kind === 'delete' && !current) {
+          notify('已刪除採購清單', {
+            label: '復原', cancelLabel: '確定',
+            onPress: () => offerDeletion({ ...intent, kind: 'restore', retried: false }),
+          });
+        }
+      });
+    }
+
+    function unknown(read: () => Promise<PurchaseList[] | undefined>) {
+      if (!isCurrent()) return;
+      setDeleting(false);
+      setDeletionUnknown(() => async () => {
+        if (!isCurrent()) return false;
+        const result = await waitForApi(read());
+        if (result.kind !== 'fulfilled' || !result.value || !isCurrent()) return false;
+        complete(result.value);
+        return true;
+      });
+    }
+
+    function reject(error: unknown) {
+      if (error instanceof PurchaseDeletionStaleError) complete(undefined, true);
+      else if (error instanceof PurchaseDeletionUnknownError) unknown(error.confirm);
+      else complete();
+    }
+
+    const write = intent.kind === 'delete' ? deletePurchaseList : restorePurchaseList;
+    const original = write(userId, intent.id, intent.token);
+    const result = await waitForApi(original);
+    if (result.kind === 'fulfilled') complete(result.value);
+    else if (result.kind === 'rejected') reject(result.error);
+    else {
+      unknown(() => confirmPurchaseDeletion(userId, intent.id, intent.token, intent.kind === 'restore'));
+      void original.then(() => {
+        if (!isCurrent()) return;
+        // A delayed ACK can describe an older snapshot. Reconfirm against storage before publishing.
+        void waitForApi(confirmPurchaseDeletion(userId, intent.id, intent.token, intent.kind === 'restore'))
+          .then((latest) => { if (latest.kind === 'fulfilled' && latest.value) complete(latest.value); });
+      }, reject);
+    }
+  }, [notify, offerDeletion, userId]);
+
+  useLayoutEffect(() => {
+    if (!deletionCompletion) return;
+    const frame = requestAnimationFrame(() => {
+      setDeletionCompletion(undefined);
+      deletionCompletion();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [deletionCompletion]);
+
+  useLayoutEffect(() => {
+    if (!queuedDeletion || !focused || stage !== 'index' || status !== 'ready' || locked || sheetVisible ||
+        operation.current || deletionPrompt.current || isBackgroundLocked()) return;
+    const frame = requestAnimationFrame(() => {
+      if (!active.current || operation.current || deletionPrompt.current || isBackgroundLocked()) return;
+      const exists = lists.some(({ id }) => id === queuedDeletion.id);
+      if (exists !== (queuedDeletion.kind === 'delete')) {
+        setDeletionQueue((current) => current.slice(1));
+        return;
+      }
+      const release = acquire();
+      if (!release) return;
+      setDeletionQueue((current) => current.slice(1));
+      void runListDeletion(queuedDeletion, release);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [acquire, focused, isBackgroundLocked, lists, locked, queuedDeletion, runListDeletion, sheetVisible, stage, status]);
+
+  function confirmDelete(id: string) {
+    if (!focused || stage !== 'index' || locked || sheetVisible || deletionPrompt.current || operation.current ||
+        isBackgroundLocked() || !lists.some((list) => list.id === id)) return;
+    const release = acquire();
+    if (!release) return;
+    deletionPrompt.current = release;
+    setWorking(true);
+    function finishPrompt() {
+      if (deletionPrompt.current !== release || !active.current) return false;
+      deletionPrompt.current = undefined;
+      return true;
+    }
+    const cancel = () => {
+      if (!finishPrompt()) return;
+      release();
+      setWorking(false);
+    };
+    try {
+      showAlert('確定刪除這個採購清單？', undefined, [
+        { text: '取消', style: 'cancel', onPress: cancel },
+        { text: '刪除', style: 'destructive', onPress: () => {
+          if (!finishPrompt()) return;
+          const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+          void runListDeletion({ id, token, kind: 'delete', retried: false }, release);
+        } },
+      ], Platform.OS === 'android' ? { cancelable: true, onDismiss: cancel } : undefined);
+    } catch {
+      cancel();
+    }
+  }
+
+  const checkDeletion = useCallback(async () => {
+    if (!deletionUnknown || confirming.current || !operation.current) return;
+    confirming.current = true;
+    setChecking(true);
+    try {
+      await deletionUnknown();
+    } catch {
+      // A failed read still leaves the original write outcome unknown.
+    } finally {
+      confirming.current = false;
+      if (active.current) setChecking(false);
+    }
+  }, [deletionUnknown]);
+
+  const promptDeletionCheck = useCallback(() => {
+    if (!deletionUnknown || confirming.current || !operation.current) return;
+    if (Platform.OS === 'web') {
+      try {
+        if (!window.confirm('尚未確認操作結果\n\n重新確認結果')) return;
+      } catch {
+        return;
+      }
+    }
+    void checkDeletion();
+  }, [checkDeletion, deletionUnknown]);
+
+  useEffect(() => {
+    if (!deletionUnknown) return;
+    if (Platform.OS === 'web') {
+      promptDeletionCheck();
+      return;
+    }
+    return showNativeResultConfirmation(() => active.current && !!operation.current && !confirming.current,
+      () => void checkDeletion());
+  }, [checkDeletion, deletionUnknown, promptDeletionCheck]);
+
   function back(exit: () => void) {
     if (!leave(exit)) exit();
   }
@@ -275,7 +457,14 @@ function PurchaseJourney({ userId }: { userId: string }) {
             rightIcon="plus" rightIconAccessibilityLabel="新增採購清單"
             rightIconDisabled={locked || status !== 'ready' || availableRecipes.length === 0}
             onRightIconPress={() => { if (availableRecipes.length > 0 && status === 'ready' && !isBackgroundLocked() && !operation.current) setStage('add'); }} />
-          <ScrollView contentContainerStyle={styles.content}>
+          {deletionUnknown && !checking ? (
+            <View style={styles.deletionConfirmation}>
+              <Button label="重新確認結果" level="secondary" showRightIcon={false} onPress={promptDeletionCheck} />
+            </View>
+          ) : (deleting || checking) ? (
+            <ActivityIndicator accessibilityLabel="確認操作結果中" color={LightColors.primary} />
+          ) : null}
+          <ScrollView contentContainerStyle={styles.content} scrollEnabled={!locked}>
             {status === 'loading' && <RecipeSkeleton page="index" label="載入採購清單中" />}
             {status === 'failed' && (
               <Pressable accessibilityRole="button" disabled={locked} onPress={() => void start()}>
@@ -285,6 +474,7 @@ function PurchaseJourney({ userId }: { userId: string }) {
             {status === 'ready' && (lists.length ? (
               <ListGroup items={lists.map((list) => ({
                 id: list.id, label: list.name, rightIcon: 'chevron-right',
+                onDelete: locked ? undefined : () => confirmDelete(list.id),
                 labelDetail: list.items.map(({ name: itemName }) => itemName).join('、'),
                 onPress: locked ? undefined : () => {
                   if (isBackgroundLocked() || operation.current) return;
@@ -384,6 +574,7 @@ const styles = StyleSheet.create({
     width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center',
     paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.md, gap: LayoutSpacing.lg,
   },
+  deletionConfirmation: { alignItems: 'center', paddingVertical: LayoutSpacing.sm },
   empty: { width: '84%', maxWidth: 300, aspectRatio: 1, alignSelf: 'center', marginTop: LayoutSpacing.xxl },
   failureSpacer: { height: '16%' },
   failure: { maxWidth: 296, gap: LayoutSpacing.sm },

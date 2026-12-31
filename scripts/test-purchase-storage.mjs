@@ -123,3 +123,49 @@ test('purchase scales each selected recipe independently and blocks overlapping 
     ...recipe, ingredients: [...recipe.ingredients, { id: 'second', name: ' 麵粉 ', quantity: 5, unit: 'g' }],
   }, amount: 6 }], 'id', at), null);
 });
+
+test('delete and undo preserve order, contents, owner and unrelated lists across reads', async () => {
+  const service = setup();
+  const second = { ...first, id: 'second', name: '第二份' };
+  await service.savePurchaseList('a', first);
+  await service.savePurchaseList('a', second);
+  await service.savePurchaseList('b', first);
+  const ids = (lists) => Array.from(lists, ({ id }) => id);
+  assert.deepEqual(ids(await service.deletePurchaseList('a', first.id, 'cycle-1')), ['second']);
+  assert.deepEqual(ids(await service.listPurchaseLists('a')), ['second']);
+  assert.deepEqual(ids(await service.listPurchaseLists('b')), ['first']);
+  assert.equal(await service.updatePurchaseList('a', first.id, { name: '不可修改' }), null);
+  await assert.rejects(service.restorePurchaseList('b', first.id, 'cycle-1'));
+  const restored = await service.restorePurchaseList('a', first.id, 'cycle-1');
+  assert.deepEqual(ids(restored), ['first', 'second']);
+  assert.deepEqual(JSON.parse(JSON.stringify(restored[0])), first);
+  assert.deepEqual(ids(await service.deletePurchaseList('a', first.id, 'cycle-1')), ['first', 'second']);
+  await service.deletePurchaseList('a', first.id, 'cycle-2');
+  assert.deepEqual(ids(await service.restorePurchaseList('a', first.id, 'cycle-1')), ['second']);
+  assert.deepEqual(ids(await service.deletePurchaseList('a', second.id, 'cycle-3')), []);
+  assert.deepEqual(ids(await service.listPurchaseLists('a')), []);
+  const restarted = setup();
+  for (const [key, value] of service.values) restarted.values.set(key, value);
+  assert.deepEqual(ids(await restarted.listPurchaseLists('a')), []);
+  assert.deepEqual(ids(await restarted.restorePurchaseList('a', first.id, 'cycle-2')), ['first']);
+});
+
+test('delete and restore reconcile lost ACK with receipts without replaying a write', async () => {
+  let fault = 'none';
+  let writes = 0;
+  const service = setup((persist) => {
+    writes++;
+    if (fault !== 'before') persist();
+    if (fault !== 'none') throw Error('Lost ACK');
+  });
+  await service.savePurchaseList('a', first);
+  fault = 'before';
+  await assert.rejects(service.deletePurchaseList('a', first.id, 'cycle'), service.PurchaseDeletionUnknownError);
+  assert.equal(await service.confirmPurchaseDeletion('a', first.id, 'cycle', false), undefined);
+  assert.equal((await service.listPurchaseLists('a')).length, 1);
+  fault = 'after';
+  assert.equal((await service.deletePurchaseList('a', first.id, 'cycle')).length, 0);
+  assert.equal((await service.restorePurchaseList('a', first.id, 'cycle')).length, 1);
+  assert.equal(writes, 4);
+  assert.equal((await service.listPurchaseLists('a')).length, 1);
+});
