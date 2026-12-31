@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useFocusEffect, useIsFocused, usePreventRemove } from 'expo-router';
 import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PurchaseDetail } from '@/components/purchase-detail';
@@ -235,7 +235,10 @@ function PurchaseJourney({ userId }: { userId: string }) {
     setWorking(true);
     function accept(updated: PurchaseList) {
       setLists((current) => current.map((list) => list.id === updated.id ? updated : list));
-      if ('name' in change) setName(undefined);
+      if ('name' in change) {
+        Keyboard.dismiss();
+        setName(undefined);
+      }
     }
     let unresolved = false;
     try {

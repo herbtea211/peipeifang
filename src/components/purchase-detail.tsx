@@ -26,20 +26,28 @@ export function PurchaseDetail({ list, name, locked, onBack, onEdit, onChangeNam
   onToggle: (itemId: string, checked: boolean) => void;
 }) {
   const editing = name !== undefined;
+  const canSaveName = !locked && editing && !!name.trim() && name.trim() !== list.name;
+
+  function confirmName() {
+    if (canSaveName) onSaveName();
+  }
   return (
     <>
       <NavigationBar title={list.name}
         titleContent={editing ? (
-          <Input value={name} onChangeText={onChangeName} accessibilityLabel="採購清單名稱"
-            rightIcon="x" rightIconAccessibilityLabel="清除採購清單名稱" onRightIconPress={() => onChangeName('')}
-            disabled={locked} />
+          <View style={styles.nameInput}>
+            <Input value={name} onChangeText={onChangeName} accessibilityLabel="採購清單名稱"
+              returnKeyType="done" onSubmitEditing={confirmName}
+              rightIcon="x" rightIconAccessibilityLabel="清除採購清單名稱" onRightIconPress={() => onChangeName('')}
+              disabled={locked} />
+          </View>
         ) : undefined}
         leftIcon="chevron-left" leftIconAccessibilityLabel="返回採購清單"
         leftIconDisabled={locked} onLeftIconPress={onBack}
         rightIcon={editing ? 'check' : 'edit'}
         rightIconAccessibilityLabel={editing ? '儲存清單名稱' : '編輯清單名稱'}
-        rightIconDisabled={locked || (editing && (!name.trim() || name.trim() === list.name))}
-        onRightIconPress={editing ? onSaveName : onEdit} />
+        rightIconDisabled={locked || (editing && !canSaveName)}
+        onRightIconPress={editing ? confirmName : onEdit} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, editing && styles.inactive]}
         scrollEnabled={!editing && !locked}>
         <ThemedText accessibilityRole="header" style={Typography.button}>待採購</ThemedText>
@@ -69,6 +77,7 @@ export function PurchaseDetail({ list, name, locked, onBack, onEdit, onChangeNam
 }
 
 const styles = StyleSheet.create({
+  nameInput: { width: '80%', alignSelf: 'center' },
   content: {
     width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center',
     paddingHorizontal: LayoutSpacing.lg, paddingVertical: LayoutSpacing.md, gap: LayoutSpacing.sm,
