@@ -34,7 +34,10 @@ export interface NavigationBarProps {
 
 const defaultHeight = 96;
 const shortHeight = 44;
-const iconSize = 24;
+const iconSlotSize = 24;
+const iconSize = 28;
+const touchTargetSize = 48;
+const iconInset = LayoutSpacing.lg + (iconSlotSize - touchTargetSize) / 2;
 const heightTransition = { duration: 200, easing: Easing.bezier(0.42, 0, 0.58, 1) };
 
 export function NavigationBar({
@@ -67,35 +70,22 @@ export function NavigationBar({
 
   const heightStyle = useAnimatedStyle(() => ({ height: height.get() }));
   const leftSymbol = showLeftIcon && leftIcon ? getIconSymbol(leftIcon) : undefined;
-  const hasLeftIconAction = !!onLeftIconPress;
   const rightSymbol = showRightIcon && rightIcon ? getIconSymbol(rightIcon) : undefined;
-  const hasRightIconAction = !!onRightIconPress;
 
   return (
     <Animated.View style={[styles.bar, heightStyle]}>
       <View style={leftText ? styles.textSlot : styles.iconSlot}>
-        {leftText ? (
+        {leftText && (
           <Pressable accessibilityRole="button" aria-disabled={leftTextDisabled || !onLeftTextPress}
             disabled={leftTextDisabled || !onLeftTextPress} onPress={onLeftTextPress} hitSlop={LayoutSpacing.sm}>
             <Text style={[styles.actionText, leftTextDisabled && styles.actionDisabled]}>{leftText}</Text>
           </Pressable>
-        ) : leftSymbol && (
-          <Pressable
-            accessibilityRole={hasLeftIconAction ? 'button' : undefined}
-            accessibilityLabel={hasLeftIconAction ? leftIconAccessibilityLabel : undefined}
-            accessible={hasLeftIconAction}
-            aria-disabled={hasLeftIconAction ? leftIconDisabled : undefined}
-            disabled={!hasLeftIconAction || leftIconDisabled}
-            onPress={onLeftIconPress}
-            style={styles.iconSlot}>
-            <Icon
-              symbol={leftSymbol}
-              size={iconSize}
-              color={leftIconDisabled ? LightColors.buttonDisabled : LightColors.primary}
-            />
-          </Pressable>
         )}
       </View>
+      {!leftText && leftSymbol && (
+        <NavigationIconAction side="left" symbol={leftSymbol} label={leftIconAccessibilityLabel}
+          disabled={leftIconDisabled} onPress={onLeftIconPress} />
+      )}
       <View style={styles.titleSlot}>
         {titleContent ?? (showTitle && title !== undefined && (
           <Text
@@ -108,24 +98,38 @@ export function NavigationBar({
         ))}
       </View>
       <View style={rightAction ? styles.actionSlot : leftText ? [styles.textSlot, styles.trailingTextSlot] : styles.iconSlot}>
-        {rightAction ?? (rightLoading ? <ActivityIndicator accessibilityLabel="儲存中" color={LightColors.primary} /> : rightSymbol && (
-          <Pressable
-            accessibilityRole={hasRightIconAction ? 'button' : undefined}
-            accessibilityLabel={hasRightIconAction ? rightIconAccessibilityLabel : undefined}
-            accessible={hasRightIconAction}
-            aria-disabled={hasRightIconAction ? rightIconDisabled : undefined}
-            disabled={!hasRightIconAction || rightIconDisabled}
-            onPress={onRightIconPress}
-            style={styles.iconSlot}>
-            <Icon
-              symbol={rightSymbol}
-              size={iconSize}
-              color={rightIconDisabled ? LightColors.buttonDisabled : LightColors.primary}
-            />
-          </Pressable>
-        ))}
+        {rightAction ?? (rightLoading ? <ActivityIndicator accessibilityLabel="儲存中" color={LightColors.primary} /> : null)}
       </View>
+      {rightAction == null && !rightLoading && rightSymbol && (
+        <NavigationIconAction side="right" symbol={rightSymbol} label={rightIconAccessibilityLabel}
+          disabled={rightIconDisabled} onPress={onRightIconPress} />
+      )}
     </Animated.View>
+  );
+}
+
+function NavigationIconAction({ side, symbol, label, disabled, onPress }: {
+  side: 'left' | 'right';
+  symbol: NonNullable<ReturnType<typeof getIconSymbol>>;
+  label?: string;
+  disabled: boolean;
+  onPress?: () => void;
+}) {
+  return (
+    <View pointerEvents="box-none" style={[styles.touchSlot, side === 'left' ? styles.leftTouch : styles.rightTouch]}>
+      <Pressable
+        accessibilityRole={onPress ? 'button' : undefined}
+        accessibilityLabel={onPress ? label : undefined}
+        accessible={!!onPress}
+        aria-disabled={onPress ? disabled : undefined}
+        disabled={!onPress || disabled}
+        onPress={onPress}
+        style={styles.touchTarget}>
+        <View pointerEvents="none" style={side === 'left' ? styles.leftGlyph : styles.rightGlyph}>
+          <Icon symbol={symbol} size={iconSize} color={disabled ? LightColors.buttonDisabled : LightColors.primary} />
+        </View>
+      </Pressable>
+    </View>
   );
 }
 
@@ -139,12 +143,19 @@ const styles = StyleSheet.create({
     gap: LayoutSpacing.sm,
   },
   iconSlot: {
-    width: iconSize,
-    height: iconSize,
+    width: iconSlotSize,
+    height: iconSlotSize,
     flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Absolute edge targets preserve the title layout and stay inside the animated bar.
+  touchSlot: { position: 'absolute', top: 0, bottom: 0, width: touchTargetSize, justifyContent: 'center' },
+  leftTouch: { left: 0 },
+  rightTouch: { right: 0 },
+  touchTarget: { height: '100%', maxHeight: touchTargetSize, alignItems: 'center', justifyContent: 'center' },
+  leftGlyph: { transform: [{ translateX: iconInset }] },
+  rightGlyph: { transform: [{ translateX: -iconInset }] },
   actionSlot: { flexShrink: 0, alignItems: 'flex-end', justifyContent: 'center' },
   textSlot: { width: LayoutSpacing.xxl + LayoutSpacing.lg, minHeight: 24, justifyContent: 'center' },
   trailingTextSlot: { alignItems: 'flex-end' },
