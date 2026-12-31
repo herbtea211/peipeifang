@@ -1,6 +1,7 @@
 import { router, Tabs, useNavigationContainerRef, usePathname } from 'expo-router';
+import { PlatformPressable } from 'expo-router/react-navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AuthAttemptOverlay } from '@/components/auth-attempt-overlay';
@@ -179,6 +180,9 @@ function UserTabs({ userId }: { userId: string }) {
                 })}
                 screenOptions={{
                   headerShown: false,
+                  tabBarButton: Platform.OS === 'android' ? (props) => (
+                    <PlatformPressable {...props} android_ripple={{ ...props.android_ripple, radius: 28 }} />
+                  ) : undefined,
                   tabBarActiveTintColor: LightColors.primary,
                   tabBarInactiveTintColor: LightColors.mutedText,
                   tabBarLabelStyle: Typography.caption,
