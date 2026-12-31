@@ -261,3 +261,7 @@ R02～R06 既有清單保留先前實作的回歸記錄。涉及舊背景讀取�
 ## BUG-007｜Bottom Bar 按壓回饋
 
 - [ ] 下一輪 PO Android 實機（Not Verified）：配方及採購 Tab 在選取與未選取狀態的原生 Ripple 半徑為 28 dp，確認動畫、顏色、透明度及整個 Tab 的點擊範圍。iOS 原生按壓回饋待複驗。
+
+## BUG-002｜第三方登入圖示
+
+- [ ] 下一輪 PO Android／iOS 實機（Not Verified）：核對不同像素密度的 Apple 與 Google 圖示清晰度、原有 48 dp 圖像框、位置及第三方登入按壓回饋。

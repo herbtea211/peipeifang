@@ -1,4 +1,5 @@
-import { Image, Pressable, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
+import { Pressable, StyleSheet } from 'react-native';
 
 import { BorderRadius, LightColors, Shadows } from '@/constants/theme';
 import type { SocialProvider } from '@/types/auth';
@@ -10,8 +11,8 @@ type SocialLoginButtonProps = {
 };
 
 const images = {
-  apple: require('@/assets/images/auth/apple.png'),
-  google: require('@/assets/images/auth/google.png'),
+  apple: require('@/assets/images/auth/apple.svg'),
+  google: require('@/assets/images/auth/google-mark.png'),
 };
 
 export function SocialLoginButton({ provider, onPress, disabled = false }: SocialLoginButtonProps) {
@@ -23,7 +24,7 @@ export function SocialLoginButton({ provider, onPress, disabled = false }: Socia
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.button, { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}>
-      <Image source={images[provider]} style={styles.image} resizeMode="contain" />
+      <Image source={images[provider]} style={styles.image} contentFit="contain" />
     </Pressable>
   );
 }
