@@ -15,6 +15,8 @@ export type ListItemProps = {
   actionLabel?: string;
   rightIcon?: string;
   onPress?: () => void;
+  onRightIconPress?: () => void;
+  rightIconActionLabel?: string;
   onDelete?: () => void;
   suspended?: boolean;
 };
@@ -42,6 +44,8 @@ export function ListItem({
   actionLabel,
   rightIcon,
   onPress,
+  onRightIconPress,
+  rightIconActionLabel,
   onDelete,
   suspended,
   onSwipeStart,
@@ -49,6 +53,7 @@ export function ListItem({
 }: ListItemProps & SwipeCoordination) {
   const left = leftIcon ? getIconSymbol(leftIcon) : undefined;
   const right = rightIcon ? getIconSymbol(rightIcon) : undefined;
+  const separateRightAction = !!right && !!onRightIconPress;
   const swipeable = useRef<SwipeableMethods>(null);
   const pressedWhileExpanded = useRef(false);
   const didDrag = useRef(false);
@@ -99,14 +104,14 @@ export function ListItem({
           </ThemedText>
         )}
       </View>
-      {(!!detail || right) && (
+      {(!!detail || (right && !separateRightAction)) && (
         <View style={styles.trailing}>
           {!!detail && (
             <ThemedText style={styles.detail} themeColor="textSecondary" numberOfLines={1} ellipsizeMode="tail">
               {detail}
             </ThemedText>
           )}
-          {right && <Icon symbol={right} size={iconSize} color={LightColors.primary} />}
+          {right && !separateRightAction && <Icon symbol={right} size={iconSize} color={LightColors.primary} />}
         </View>
       )}
     </>
@@ -123,7 +128,7 @@ export function ListItem({
     : {};
 
   const row = (
-    <View style={styles.background}>
+    <View style={[styles.background, separateRightAction && styles.splitRow]}>
       {onPress || expanded ? (
         <Pressable
           {...deleteAction}
@@ -148,11 +153,21 @@ export function ListItem({
             }
             onPress?.();
           }}
-          style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.row, separateRightAction && styles.splitMain, pressed && styles.pressed]}>
           {content}
         </Pressable>
       ) : (
-        <View {...deleteAction} style={styles.row}>{content}</View>
+        <View {...deleteAction} style={[styles.row, separateRightAction && styles.splitMain]}>{content}</View>
+      )}
+      {separateRightAction && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={rightIconActionLabel}
+          disabled={suspended}
+          onPress={onRightIconPress}
+          style={({ pressed }) => [styles.rightAction, pressed && styles.pressed]}>
+          <Icon symbol={right} size={iconSize} color={LightColors.primary} />
+        </Pressable>
       )}
     </View>
   );
@@ -220,6 +235,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: horizontalPadding,
     paddingVertical: LayoutSpacing.md,
     gap: iconGap,
+  },
+  splitRow: { flexDirection: 'row' },
+  splitMain: { flex: 1, minWidth: 0, paddingRight: 0 },
+  rightAction: {
+    paddingLeft: LayoutSpacing.lg,
+    paddingRight: horizontalPadding,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   main: { flex: 1, minWidth: 0, gap: LayoutSpacing.xs },
   trailing: {

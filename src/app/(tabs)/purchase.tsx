@@ -141,6 +141,17 @@ function PurchaseJourney({ userId }: { userId: string }) {
     };
   }, [backToIndex, disablePrevention, isBackgroundLocked, leave, name, registerGuard, stage]));
 
+  function deselect(recipeId: string) {
+    if (locked || pickerLease.current || operation.current || isBackgroundLocked()) return;
+    setDraft((current) => {
+      if (!current.has(recipeId)) return current;
+      const next = new Map(current);
+      next.delete(recipeId);
+      return next;
+    });
+    attemptedList.current = undefined;
+  }
+
   function pick(recipe: Recipe) {
     if (locked || pickerLease.current || operation.current || isBackgroundLocked()) return;
     const finish = acquire();
@@ -296,6 +307,8 @@ function PurchaseJourney({ userId }: { userId: string }) {
                 id: recipe.id, label: recipe.name,
                 detail: amount === undefined ? undefined : formatQuantity(amount),
                 rightIcon: amount === undefined ? undefined : 'check',
+                rightIconActionLabel: `取消選擇 ${recipe.name}`,
+                onRightIconPress: locked || amount === undefined ? undefined : () => deselect(recipe.id),
                 onPress: locked ? undefined : () => pick(recipe),
               };
             })} />
