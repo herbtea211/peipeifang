@@ -16,6 +16,7 @@ export type ListItemProps = {
   rightIcon?: string;
   onPress?: () => void;
   onDelete?: () => void;
+  suspended?: boolean;
 };
 
 const iconSize = LayoutSpacing.xl;
@@ -42,6 +43,7 @@ export function ListItem({
   rightIcon,
   onPress,
   onDelete,
+  suspended,
   onSwipeStart,
   onSwipeEnd,
 }: ListItemProps & SwipeCoordination) {
@@ -74,6 +76,7 @@ export function ListItem({
   }
 
   function deleteItem() {
+    if (suspended) return;
     close();
     if (isWeb && expanded && onDelete) {
       // Web queues close() for the next frame. Let it start before the parent can unmount the row.
@@ -131,6 +134,7 @@ export function ListItem({
             pressedWhileExpanded.current = expanded;
           } : undefined}
           onPress={() => {
+            if (suspended) return;
             // Web can emit a click after a mouse drag. Swipeable already handled that gesture.
             if (didDrag.current) {
               didDrag.current = false;
@@ -161,6 +165,7 @@ export function ListItem({
     <View>
       <Swipeable
         ref={swipeable}
+        enabled={!suspended}
         onSwipeableOpenStartDrag={markDrag}
         onSwipeableCloseStartDrag={markDrag}
         overshootRight={false}

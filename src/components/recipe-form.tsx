@@ -114,6 +114,44 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   const [sheetOpen, setSheetOpen] = useState(false);
   const [departing, setDeparting] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const draggingRef = useRef(false);
+  const formScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollMetrics = useRef({ offset: 0, contentHeight: 0, top: 0, height: 0, measured: false });
+
+  function changeDragging(active: boolean) {
+    draggingRef.current = active;
+    setDragging(active);
+    scrollMetrics.current.measured = false;
+    if (!active) return;
+    Keyboard.dismiss();
+    measureScrollViewport();
+  }
+
+  function measureScrollViewport() {
+    if (!draggingRef.current) return;
+    formScroll.current?.measureInWindow((_x, y, _width, height) => {
+      if (!draggingRef.current) return;
+      Object.assign(scrollMetrics.current, { top: y, height, measured: true });
+    });
+  }
+
+  function scrollAtEdge(y: number, elapsed: number) {
+    const metrics = scrollMetrics.current;
+    if (!metrics.measured) return 0;
+    const edge = 56;
+    const distance = y - metrics.top;
+    const strength = distance < edge ? (distance - edge) / edge
+      : distance > metrics.height - edge ? (distance - metrics.height + edge) / edge : 0;
+    if (!strength) return 0;
+    const speed = 0.65 * elapsed * Math.max(-1, Math.min(1, strength));
+    const next = Math.max(0, Math.min(metrics.contentHeight - metrics.height, metrics.offset + speed));
+    const delta = next - metrics.offset;
+    if (delta) {
+      metrics.offset = next;
+      formScroll.current?.scrollTo({ y: next, animated: false });
+    }
+    return delta;
+  }
 
   const valid = validRecipeDraft(draft, recipe?.name);
   const fingerprint = recipeFingerprint(draft);
@@ -140,7 +178,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   }, [openSheet]);
 
   const guardLeave = useCallback((proceed: () => void) => {
-    if (pending.current || isBackgroundLocked() || confirmingLeave.current || failed) return true;
+    if (draggingRef.current || pending.current || isBackgroundLocked() || confirmingLeave.current || failed) return true;
     if (sheetClose.current) {
       sheetClose.current();
       return true;
@@ -161,7 +199,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   }, [dirty, failed, isBackgroundLocked, recipeId]);
 
   const disablePrevention = usePreventRemove(
-    acknowledgedDeletionRoute !== key && !departing && (dirty || saving || backgroundLocked || sheetOpen || failed),
+    acknowledgedDeletionRoute !== key && !departing && (dirty || saving || backgroundLocked || sheetOpen || failed || dragging),
     ({ repeat }) => {
       if (!guardLeave(repeat)) repeat();
     },
@@ -185,7 +223,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   }, [destinationReadFailed, failed, navigation]);
 
   function ingredientSheet(existing?: IngredientDraft) {
-    if (pending.current || isBackgroundLocked() || sheetClose.current) return;
+    if (draggingRef.current || pending.current || isBackgroundLocked() || sheetClose.current) return;
     Keyboard.dismiss();
     const nameInputRef = createRef<ComponentRef<typeof TextInput>>();
     const close = () => {
@@ -358,7 +396,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
   }
 
   async function save() {
-    if (pending.current || confirmingLeave.current || dragging || sheetClose.current || !valid || (recipeId && !dirty)) return;
+    if (pending.current || confirmingLeave.current || draggingRef.current || sheetClose.current || !valid || (recipeId && !dirty)) return;
     const finish = acquire();
     if (!finish) return;
     lease.current = finish;
@@ -565,7 +603,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         leftIconAccessibilityLabel="返回配方"
         leftIconDisabled={locked}
         onLeftIconPress={() => {
-          if (pending.current || isBackgroundLocked()) return;
+          if (draggingRef.current || pending.current || isBackgroundLocked()) return;
           if (recipeId) {
             if (!guardLeave(() => { disablePrevention(); returnToRecipe(); })) returnToRecipe();
           } else if (router.canGoBack()) router.back();
@@ -573,7 +611,7 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         }}
         rightIcon="check"
         rightIconAccessibilityLabel="儲存配方"
-        rightIconDisabled={locked || dragging || !valid || (!!recipeId && !dirty)}
+        rightIconDisabled={locked || !valid || (!!recipeId && !dirty)}
         rightLoading={!!recipeId && saving && !savePresentation}
         rightAction={confirmAvailable ? (
           <Button label={confirmLabel} level="secondary" showRightIcon={false} onPress={() => confirmWrite.current?.()} />
@@ -581,16 +619,25 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
         onRightIconPress={() => void save()}
       />
       <ScrollView
+        ref={formScroll}
+        onLayout={measureScrollViewport}
+        onContentSizeChange={(_width, height) => { scrollMetrics.current.contentHeight = height; }}
+        onScroll={(event) => {
+          if (!draggingRef.current) scrollMetrics.current.offset = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
         scrollEnabled={!dragging && !locked}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}>
+        <View pointerEvents={dragging ? "none" : "auto"} importantForAccessibility={dragging ? "no-hide-descendants" : "auto"}>
         <RecipeFields fields={draft} originalName={recipe?.name} addingRecipe={!recipeId}
-          disabled={locked} onChange={(fields) => {
-          if (!pending.current && !isBackgroundLocked()) setDraft((current) => ({ ...current, ...fields }));
+          disabled={locked} suspended={dragging} onChange={(fields) => {
+          if (!draggingRef.current && !pending.current && !isBackgroundLocked()) setDraft((current) => ({ ...current, ...fields }));
         }} />
+        </View>
         <View style={styles.add}>
           <View style={styles.addButton}>
-            <Button label="新增材料" disabled={locked || dragging} onPress={() => ingredientSheet()} />
+            <Button label="新增材料" disabled={locked} onPress={() => ingredientSheet()} />
           </View>
           {!recipeId && <ThemedText themeColor="textSecondary" style={Typography.caption}>＊至少新增一筆原料</ThemedText>}
         </View>
@@ -598,10 +645,11 @@ export function RecipeForm({ userId, recipe }: { userId: string; recipe?: Recipe
           items={draft.ingredients}
           addingRecipe={!recipeId}
           disabled={locked}
-          onDragging={setDragging}
+          onDragging={changeDragging}
+          scrollAtEdge={scrollAtEdge}
           onEdit={(item) => ingredientSheet(item)}
           onDelete={(id) => {
-            if (!pending.current && !isBackgroundLocked()) setDraft((current) => ({
+            if (!draggingRef.current && !pending.current && !isBackgroundLocked()) setDraft((current) => ({
               ...current, ingredients: current.ingredients.filter((item) => item.id !== id),
             }));
           }}

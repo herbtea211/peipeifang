@@ -26,6 +26,7 @@ export type InputProps = Pick<
   rightIconAccessibilityLabel?: string;
   onRightIconPress?: () => void;
   disabled?: boolean;
+  suspended?: boolean;
   helperText?: string;
   overlayHelper?: boolean;
   error?: boolean;
@@ -36,6 +37,7 @@ export function Input({
   rightIconAccessibilityLabel,
   onRightIconPress,
   disabled = false,
+  suspended = false,
   helperText,
   overlayHelper = false,
   error = false,
@@ -57,7 +59,7 @@ export function Input({
           ref={inputRef}
           style={[styles.input, disabled && styles.disabledText]}
           placeholderTextColor={LightColors.placeholder}
-          editable={!disabled}
+          editable={!disabled && !suspended}
           aria-disabled={disabled}
           onFocus={(event) => {
             setFocused(true);
@@ -77,7 +79,7 @@ export function Input({
               accessibilityLabel={hasRightIconAction ? rightIconAccessibilityLabel : undefined}
               accessible={hasRightIconAction}
               aria-disabled={hasRightIconAction ? disabled : undefined}
-              disabled={!hasRightIconAction || disabled}
+              disabled={!hasRightIconAction || disabled || suspended}
               onPress={onRightIconPress}
               style={styles.iconSlot}>
               <Icon

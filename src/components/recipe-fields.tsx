@@ -11,12 +11,13 @@ import type { IngredientDraft } from '@/types/recipe';
 
 type Fields = Omit<IngredientDraft, 'id'>;
 
-export function RecipeFields({ fields, onChange, ingredient = false, disabled = false, originalName,
+export function RecipeFields({ fields, onChange, ingredient = false, disabled = false, suspended = false, originalName,
   addingRecipe = false, nameInputRef }: {
   fields: Fields;
   onChange: (fields: Fields) => void;
   ingredient?: boolean;
   disabled?: boolean;
+  suspended?: boolean;
   originalName?: string;
   addingRecipe?: boolean;
   nameInputRef?: Ref<ComponentRef<typeof TextInput>>;
@@ -56,6 +57,7 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
         placeholder={nameLabel}
         accessibilityLabel={nameLabel}
         autoFocus={addingRecipe && !nameInputRef}
+        suspended={suspended}
         disabled={disabled}
         rightIcon="x"
         rightIconAccessibilityLabel={`清除${nameLabel}`}
@@ -74,6 +76,7 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
             keyboardType="decimal-pad"
             placeholder={ingredient && addingRecipe ? '數量' : quantityLabel}
             accessibilityLabel={quantityLabel}
+            suspended={suspended}
             disabled={disabled}
             rightIcon="x"
             rightIconAccessibilityLabel={`清除${quantityLabel}`}
@@ -87,11 +90,11 @@ export function RecipeFields({ fields, onChange, ingredient = false, disabled = 
           rightIcon={menuAnchor ? 'chevron-up' : 'chevron-down'}
           accessibilityLabel={ingredient ? `${ingredientLabel}單位` : '製成單位'}
           disabled={disabled}
-          onPress={() => trigger.current?.measureInWindow((x, y, width, height) => setMenuAnchor({ x, y, width, height }))}
+          onPress={() => { if (!suspended) trigger.current?.measureInWindow((x, y, width, height) => setMenuAnchor({ x, y, width, height })); }}
           />
         </View>
       </View>
-      {menuAnchor && !disabled && (
+      {menuAnchor && !disabled && !suspended && (
         <Modal transparent statusBarTranslucent navigationBarTranslucent onRequestClose={() => setMenuAnchor(undefined)}>
           <View style={styles.menuOverlay} accessibilityViewIsModal>
             <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="關閉單位選單"
