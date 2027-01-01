@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
@@ -10,29 +10,36 @@ type BottomSheetProps = {
   visible: boolean;
   customHeader?: boolean;
   onClose: () => void;
+  onShow?: () => void;
   children: ReactNode;
 };
 
-export function BottomSheet({ visible, onClose, children, customHeader }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, onShow, children, customHeader }: BottomSheetProps) {
+  const [lastSheet, setLastSheet] = useState({ children, customHeader });
+  if (visible && (lastSheet.children !== children || lastSheet.customHeader !== customHeader)) {
+    setLastSheet({ children, customHeader });
+  }
+  const custom = visible ? customHeader : lastSheet.customHeader;
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="none"
+      animationType={custom ? 'slide' : 'none'}
       onRequestClose={onClose}
+      onShow={onShow}
       statusBarTranslucent
       navigationBarTranslucent>
       <SafeAreaProvider>
         <SafeAreaView edges={['top']} style={styles.overlay}>
-          <KeyboardAvoidingView enabled={customHeader} behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.position}>
+          <KeyboardAvoidingView enabled={custom} behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.position}>
             <ThemedView
               accessibilityViewIsModal
-              style={[styles.surface, customHeader && styles.customSurface]}>
-              <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.body, customHeader && styles.customBody]}>
-                <ScrollView keyboardShouldPersistTaps={customHeader ? 'handled' : undefined} contentContainerStyle={styles.content}>
-                  {children}
+              style={[styles.surface, custom && styles.customSurface]}>
+              <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.body, custom && styles.customBody]}>
+                <ScrollView keyboardShouldPersistTaps={custom ? 'handled' : undefined} contentContainerStyle={styles.content}>
+                  {visible ? children : lastSheet.children}
                 </ScrollView>
-                {!customHeader && (
+                {!custom && (
                   <Button level="secondary" label="關閉 Sheet" showRightIcon={false} onPress={onClose} />
                 )}
               </SafeAreaView>

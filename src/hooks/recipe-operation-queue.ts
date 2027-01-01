@@ -49,6 +49,8 @@ export function createRecipeOperationQueue() {
   }
 
   return {
+    drain,
+    isBusy: () => active !== undefined,
     enqueue(operation: Operation, canStart?: () => boolean) {
       waiting.push({ operation, canStart });
       drain();

@@ -4,6 +4,11 @@
 
 ## 實機啟動與導覽
 
+- [ ] **P1-01／P1-02**　iOS、Android 原生冷啟動、Splash 交接、OTP 倒數及異常後 Session 復原。
+- [ ] **P1-03**　iOS、Android 真機下拉更新、靜默失敗、長短清單尾標、滑動刪除及 Detail／Tab 返回位置。登出 R10 的資料端與 Web 行為仍待定案。
+- [ ] **P1-04**　iOS、Android 鍵盤與欄位提示、原料 Sheet、捨棄確認、儲存遮罩與 Toast。儲存結果不明 R05-06 保留原安全流程，待產品決策。
+- [ ] **P1-05／P1-06**　iOS、Android 驗證換算與返回、Edit 儲存遮罩與 Toast、更新後 Detail／Index 的畫面交接。
+
 - [ ] **iOS、Android**　使用支援專案 Expo SDK 的執行環境啟動 App，確認啟動畫面正常離開，首頁會進入 Login。Android 先前已安裝 Expo Go，連線與執行仍待確認。
 - [ ] **iOS、Android**　走過 Login → Verification → 配方，也測試 Verification 返回 Login，並確認 Auth 頁沒有 Bottom Tab。
 - [ ] **iOS、Android**　切換配方與採購，分別開啟 Sheet，確認內容對應目前頁面。Sheet 展開時應覆蓋底部分頁並阻擋操作，關閉後可再切換。
@@ -238,3 +243,32 @@ R02～R06 既有清單保留先前實作的回歸記錄。涉及舊背景讀取�
 **已驗證基準**（[7c47dd6](https://github.com/herbtea211/peipeifang/commit/7c47dd6cbfeaaaef6d6aa7510aff416e2e1e15dc) 的 Recipe 功能）：獨立 Chromium 透過注入通知入口及延遲／失敗讀寫驗證 P28-A 的 Detail／Edit、第二次確定失敗、Unknown、Session 切換、目的頁讀取期間復原及發布前查核失敗。跨頁 Sheet、FIFO 及通知回歸通過。Android／iOS Expo export 通過；原生通知呈現、返回、焦點及讀屏為 Not Verified，延至本輪產品開發改善後。R01～R08 已經 PO 核准條件式結案，最終驗收基準為 [d4dd1dae3bc16d1306e966849101109494ea0ad0](https://github.com/herbtea211/peipeifang/commit/d4dd1dae3bc16d1306e966849101109494ea0ad0)。同版選測及原始輸出分別見 [正式結案報告](https://chatgpt.com/space/page_91484c0ae4fc81918e2b71c000461d18)與[回歸原始輸出](https://chatgpt.com/space/page_5d8acb7d26b48191859c90bec5c0a74e)。基準歷史證據與最終版選測分開記錄，既有待驗及正式上架阻擋項目保留。
 
 **平台無法保證**：背景切換、系統終止、Web 重整及關頁可能中止非同步流程；驗收應記錄觀察，重啟依 P18 正常載入。
+
+## P1-01／P1-02｜Startup 與 Mock Auth
+
+- [ ] Android／iOS 正式模式安裝後錄影驗證啟動底色、圖像位置與大小、閃白、轉場、不同裝置與冷／暖啟動。
+- [ ] Android／iOS 驗證從 Loading 到 Unknown 終止的 Modal、返回防護、原生鍵盤、OTP 貼上與自動填入、完整 App 重啟後的 Session。Web 對應重啟行為另驗。
+- [ ] 保留 P29 F03-A／F03-B 正式上架阻擋與跨執行環境一致性待辦。
+
+## BUG-012｜原料拖曳排序
+
+- [ ] Android／iOS 實機（Not Verified）：Add／Edit 長按 300 ms、一次震動、列浮起與讓位、長清單雙向邊界捲動與落點、滑動刪除及編輯互斥、硬體／手勢返回、取消後解鎖。核對拖曳中按鈕外觀、單筆隱藏把手，以及正式儲存前後的資料順序。
+
+## BUG-016｜採購雙滾輪與數量精度
+
+- [ ] Android／iOS 實機（Not Verified）：核對成品數量 Dialog 的兩欄邊界、快速連續捲動、0.0 禁止確認、取消／硬體返回、開啟已有選擇且取消不改值、讀屏及不同螢幕尺寸。回歸配方輸入、換算、採購成品獨立數量與原料顯示。
+
+## BUG-007｜Bottom Bar 按壓回饋
+
+- [ ] 下一輪 PO Android 實機（Not Verified）：配方及採購 Tab 在選取與未選取狀態的原生 Ripple 半徑為 28 dp，確認動畫、顏色、透明度及整個 Tab 的點擊範圍。iOS 原生按壓回饋待複驗。
+
+## BUG-002｜第三方登入圖示
+
+- [ ] 下一輪 PO Android／iOS 實機（Not Verified）：核對不同像素密度的 Apple 與 Google 圖示清晰度、原有 48 dp 圖像框、位置及第三方登入按壓回饋。
+
+## 第二輪 PO 修正｜補充實機驗收
+
+- [ ] BUG-003／004／005：核對導覽列文字比例、左右 28 dp 圖示及點擊、一般／收合狀態、Disabled／Loading，以及啟動／清單空白與錯誤插圖比例。已知收合高度維持 44 dp，觸控區 48 × 44 dp，尚未達 48 × 48 dp。
+- [ ] BUG-006／017／018：無可選配方時停用採購新增。選兩項並各自調整數量，點勾勾取消一項時保留另一項數量且不開啟選擇器，取消末項後停用生成。無同名原料時生成並重開清單核對資料；同名原料彙整待定案。
+- [ ] BUG-008／009／010／011／013／014／015：核對配方及原料必填提示、原料 Sheet 滑入滑出及名稱聚焦後鍵盤、單位選單定位／獨立捲動／外點收合／間距，並選「倍」核對儲存及重開顯示。
+- [ ] BUG-019／020：核對採購改名雙入口、原生鍵盤收合、置中 80% 欄位、防重複提交，以及採購 Index 左滑刪除、取消、原生提示與復原、末筆空清單和重啟後的資料與順序。

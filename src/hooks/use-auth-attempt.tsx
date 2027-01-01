@@ -1,131 +1,67 @@
 import { useFocusEffect, usePreventRemove } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Platform, StyleSheet, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
-import { Button } from '@/components/ui/button';
-import { LayoutSpacing, LightColors } from '@/constants/theme';
+import { AuthAttemptOverlay } from '@/components/auth-attempt-overlay';
 import { useAuth } from '@/hooks/use-auth';
+import type { MockSignInResult } from '@/services/mock-auth';
 import type { MockSession } from '@/types/auth';
-import { showNativeResultConfirmation } from '@/utils/alert';
 
-const title = '尚未確認操作結果';
-const label = '重新確認結果';
-
-type SaveSession = (session: MockSession, onPersisted?: () => void) => Promise<boolean>;
+type SaveSession = (session: MockSession, onPersisted?: () => void) => Promise<MockSignInResult>;
 
 export function useAuthAttempt() {
-  const { signIn } = useAuth();
+  const { isSignInBlocked, signIn, terminalSignIn } = useAuth();
   const active = useRef(false);
   const retire = useRef<(() => void) | null>(null);
-  const cancelPrompt = useRef<(() => void) | null>(null);
-  const confirmationAction = useRef<(() => void) | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'loading' | 'unknown'>('idle');
+  const busy = phase !== 'idle' || terminalSignIn;
   const disablePrevention = usePreventRemove(busy);
 
   useFocusEffect(useCallback(() => {
     active.current = true;
-    setBusy(false);
-    setShowConfirm(false);
+    setPhase('idle');
     return () => {
       active.current = false;
       retire.current?.();
     };
   }, []));
 
-  const isPending = () => retire.current !== null;
-  async function run(task: (save: SaveSession, isCurrent: () => boolean) => Promise<void>, onError: () => void) {
-    if (!active.current || retire.current) return;
-    setBusy(true);
+  const isPending = () => retire.current !== null || isSignInBlocked();
 
-    let current = true;
-    const isCurrent = () => current && active.current;
+  async function run(task: (save: SaveSession, isCurrent: () => boolean) => Promise<void>, onError: () => void) {
+    if (!active.current || isPending()) return;
+    let unknown = false;
+    const isCurrent = () => active.current && retire.current === cancelAttempt;
     function cancelAttempt() {
       if (retire.current !== cancelAttempt) return;
-      current = false;
       retire.current = null;
-      cancelPrompt.current?.();
-      if (active.current) {
-        setBusy(false);
-        setShowConfirm(false);
-      }
+      if (active.current) setPhase('idle');
     }
     retire.current = cancelAttempt;
-    function confirm(): Promise<boolean> {
-      if (!isCurrent()) return Promise.resolve(false);
-      try {
-        Keyboard.dismiss();
-      } catch {
-        // Keyboard dismissal is optional for confirmation.
-      }
-      if (!isCurrent()) return Promise.resolve(false);
-      return new Promise((resolve) => {
-        let closeNative: (() => void) | undefined;
-        function finish(accepted: boolean) {
-          if (cancelPrompt.current !== cancel) return;
-          closeNative?.();
-          cancelPrompt.current = null;
-          confirmationAction.current = null;
-          if (!accepted) current = false;
-          resolve(accepted);
-        }
-        const cancel = () => finish(false);
-        cancelPrompt.current = cancel;
-
-        if (Platform.OS === 'web') {
-          const ask = () => {
-            if (!isCurrent() || confirmationAction.current !== ask) return;
-            let accepted = false;
-            try {
-              accepted = window.confirm(title + '\n\n' + label);
-            } catch {
-              // A blocked browser dialog still needs a reachable confirmation action.
-            }
-            setShowConfirm(!accepted);
-            if (accepted) finish(true);
-          };
-          confirmationAction.current = ask;
-          ask();
-        } else {
-          const canConfirm = () => isCurrent() && cancelPrompt.current === cancel;
-          const accept = () => {
-            if (!canConfirm()) return;
-            setShowConfirm(false);
-            finish(true);
-          };
-          confirmationAction.current = accept;
-          setShowConfirm(true);
-          closeNative = showNativeResultConfirmation(canConfirm, accept);
-        }
-      });
-    }
+    setPhase('loading');
 
     try {
-      await task((session, onPersisted) => signIn(session, {
-        isCurrent, confirm, beforePublish: disablePrevention, onPersisted,
-        observeLateAcknowledgement: Platform.OS === 'web',
-        cancelConfirmation: cancelAttempt,
-      }), isCurrent);
+      Keyboard.dismiss();
+      await task(async (session, onPersisted) => {
+        const result = await signIn(session, {
+          isCurrent, beforePublish: disablePrevention, onPersisted, cancel: cancelAttempt,
+        });
+        if (result === 'unknown' && isCurrent()) {
+          unknown = true;
+          setPhase('unknown');
+        }
+        return result;
+      }, isCurrent);
     } catch {
-      if (isCurrent()) onError();
+      if (isCurrent() && !unknown) {
+        cancelAttempt();
+        onError();
+      }
     } finally {
-      cancelAttempt();
+      if (!unknown) cancelAttempt();
     }
   }
 
-  const status = busy ? (
-    <View style={styles.status}>
-      {showConfirm ? (
-        <Button label={label} showLeftIcon={false} onPress={() => confirmationAction.current?.()} />
-      ) : (
-        <ActivityIndicator color={LightColors.primary} accessibilityLabel="確認操作結果中" />
-      )}
-    </View>
-  ) : null;
-
+  const status = busy ? <AuthAttemptOverlay terminal={phase === 'unknown' || terminalSignIn} /> : null;
   return { busy, isPending, run, status };
 }
-
-const styles = StyleSheet.create({
-  status: { alignItems: 'center', paddingVertical: LayoutSpacing.sm },
-});

@@ -10,18 +10,24 @@ type PreviewScreenProps = {
   title: string;
   children: ReactNode;
   hasBottomTab?: boolean;
+  navigationBar?: ReactNode;
 };
 
-export function PreviewScreen({ title, children, hasBottomTab }: PreviewScreenProps) {
+export function PreviewScreen({ title, children, hasBottomTab, navigationBar }: PreviewScreenProps) {
   return (
     <ThemedView style={styles.page}>
       <SafeAreaView
         edges={hasBottomTab ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}
-        style={styles.content}>
-        <ThemedText type="title" accessibilityRole="header">
-          {title}
-        </ThemedText>
-        {children}
+        style={styles.page}>
+        {navigationBar}
+        <ThemedView style={styles.content}>
+          {!navigationBar && (
+            <ThemedText type="title" accessibilityRole="header">
+              {title}
+            </ThemedText>
+          )}
+          {children}
+        </ThemedView>
       </SafeAreaView>
     </ThemedView>
   );

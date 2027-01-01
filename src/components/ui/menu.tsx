@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.lg,
     overflow: 'hidden',
   },
-  item: { paddingVertical: LayoutSpacing.xs, paddingHorizontal: LayoutSpacing.lg },
+  item: { minHeight: 32, justifyContent: 'center', paddingVertical: LayoutSpacing.xs, paddingHorizontal: LayoutSpacing.lg },
   pressed: { backgroundColor: LightColors.backgroundElement },
   focused: {
     outlineColor: LightColors.primary,

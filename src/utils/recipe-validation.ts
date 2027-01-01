@@ -1,10 +1,19 @@
 import { recipeUnits } from '@/constants/recipe-units';
 import type { IngredientDraft, RecipeDraft } from '@/types/recipe';
 
+export function canEnterRecipeQuantity(input: string) {
+  return /^\d*(?:\.\d?)?$/.test(input);
+}
+
+// Existing persisted quantities and untouched draft values may have three decimal places.
 export function parseRecipeQuantity(input: string) {
   const value = Number(input);
   return /^\d*(?:\.\d{1,3})?$/.test(input) && value >= 0.001 && value <= 999999.999
     ? value : null;
+}
+
+export function isPurchaseQuantity(value: number) {
+  return value >= 0.1 && value <= 999.9 && Number.isInteger(value * 10);
 }
 
 export function isRecipeUnit(value: unknown): value is string {

@@ -1,4 +1,4 @@
-const counts = ['份', '個', '顆', '片', '條', '支', '包', '盒', '瓶', '模', '桶', '人', '組'];
+const counts = ['倍', '份', '個', '顆', '片', '條', '支', '包', '盒', '瓶', '模', '桶', '人', '組'];
 
 export function formatRecipeYieldUnit(unit: string, fallback = unit) {
   if (unit === '份') return '人份';

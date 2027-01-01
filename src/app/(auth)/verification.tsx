@@ -20,10 +20,13 @@ export default function VerificationScreen() {
   const [error, setError] = useState('');
   const { busy, isPending, run, status } = useAuthAttempt();
   const [now, setNow] = useState(Date.now);
+  const [resendDeadline, setResendDeadline] = useState<{ email: string; resendAt: number } | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const challenge = verificationEmail ? getOtpChallenge(verificationEmail) : undefined;
   const activeCell = Math.min(selectionStart, code.length, 5);
-  const remaining = Math.max(0, Math.ceil(((challenge?.resendAt ?? 0) - now) / 1000));
+  const resendAt = resendDeadline && resendDeadline.email === verificationEmail
+    ? resendDeadline.resendAt : challenge?.resendAt ?? 0;
+  const remaining = Math.max(0, Math.ceil((resendAt - now) / 1000));
 
   useEffect(() => {
     if (!remaining) return;
@@ -53,13 +56,15 @@ export default function VerificationScreen() {
 
   function resend() {
     if (isPending() || remaining) return;
-    if (!requestOtp(requestedEmail)) {
+    const next = requestOtp(requestedEmail);
+    if (!next) {
       showAlert('重新取得失敗', '請稍後再試。');
       return;
     }
     setCode('');
     setSelectionStart(0);
     setError('');
+    setResendDeadline({ email: requestedEmail, resendAt: next.resendAt });
     setNow(Date.now());
     input.current?.focus();
   }
@@ -72,11 +77,10 @@ export default function VerificationScreen() {
           setVerificationEmail(null);
           router.dismissTo('/login');
         }} />
-      {status}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <ThemedText
           accessibilityLiveRegion="polite"
-          themeColor={error ? 'error' : 'text'}
+          themeColor="text"
           style={styles.instructions}>
           {error || '輸入電子郵件中接收的驗證碼\n*有效期限15分鐘'}
         </ThemedText>
@@ -112,6 +116,7 @@ export default function VerificationScreen() {
           </Pressable>
         )}
       </ScrollView>
+      {status}
     </SafeAreaView>
   );
 }

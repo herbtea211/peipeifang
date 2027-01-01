@@ -2,6 +2,7 @@
   "expo": {
     "name": "peipeifang",
     "slug": "peipeifang",
+    "owner": "herbtea211",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -11,6 +12,7 @@
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.peipeifang.preview",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -28,12 +30,20 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#F2F2F7",
+          "image": "./assets/images/auth/start.png",
+          "imageWidth": 360,
+          "android": {
+            "imageWidth": 240
+          }
         }
       ]
     ],
+    "extra": {
+      "eas": {
+        "projectId": "267daf1e-94a5-4189-b560-70df2a88eb17"
+      }
+    },
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true

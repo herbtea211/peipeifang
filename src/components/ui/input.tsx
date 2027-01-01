@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type Ref, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { getIconSymbol, Icon } from '@/components/ui/icon';
@@ -20,12 +20,15 @@ export type InputProps = Pick<
   | 'accessibilityLabel'
 > & {
   value: string;
+  inputRef?: Ref<ComponentRef<typeof TextInput>>;
   onChangeText: (text: string) => void;
   rightIcon?: string;
   rightIconAccessibilityLabel?: string;
   onRightIconPress?: () => void;
   disabled?: boolean;
+  suspended?: boolean;
   helperText?: string;
+  overlayHelper?: boolean;
   error?: boolean;
 };
 
@@ -34,10 +37,13 @@ export function Input({
   rightIconAccessibilityLabel,
   onRightIconPress,
   disabled = false,
+  suspended = false,
   helperText,
+  overlayHelper = false,
   error = false,
   onFocus,
   onBlur,
+  inputRef,
   ...inputProps
 }: InputProps) {
   const [focused, setFocused] = useState(false);
@@ -50,9 +56,10 @@ export function Input({
       <View style={[styles.container, disabled ? styles.disabled : showFocus ? Shadows.inputFocus : Shadows.surface]}>
         <TextInput
           {...inputProps}
+          ref={inputRef}
           style={[styles.input, disabled && styles.disabledText]}
           placeholderTextColor={LightColors.placeholder}
-          editable={!disabled}
+          editable={!disabled && !suspended}
           aria-disabled={disabled}
           onFocus={(event) => {
             setFocused(true);
@@ -72,7 +79,7 @@ export function Input({
               accessibilityLabel={hasRightIconAction ? rightIconAccessibilityLabel : undefined}
               accessible={hasRightIconAction}
               aria-disabled={hasRightIconAction ? disabled : undefined}
-              disabled={!hasRightIconAction || disabled}
+              disabled={!hasRightIconAction || disabled || suspended}
               onPress={onRightIconPress}
               style={styles.iconSlot}>
               <Icon
@@ -85,7 +92,7 @@ export function Input({
         </View>
         {showFocus && <View pointerEvents="none" style={styles.focusBorder} />}
       </View>
-      {!!helperText && <Text style={[styles.helper, error && styles.error]}>{helperText}</Text>}
+      {!!helperText && <Text style={[styles.helper, overlayHelper && styles.overlayHelper, error && styles.error]}>{helperText}</Text>}
     </View>
   );
 }
@@ -133,5 +140,6 @@ const styles = StyleSheet.create({
     marginTop: LayoutSpacing.sm,
     marginHorizontal: LayoutSpacing.lg,
   },
+  overlayHelper: { position: 'absolute', top: '100%', left: 0, right: 0 },
   error: { color: LightColors.error },
 });

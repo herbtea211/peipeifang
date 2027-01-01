@@ -46,6 +46,14 @@ Mock Auth 僅限開發及測試環境使用。正式營運環境必須停用 Moc
 - Auth Context 提供目前 Session、初始化、登入與登出。AsyncStorage 只保存 Mock Session，是一般 Mock Data 不持久保存的例外。OTP 請求與驗證中的 Email 保存在記憶體。配方頁暫時提供登出測試入口。
 - 前端路由保護套用至配方與採購分頁。Mock 使用者與 Session 只能用於開發／測試。
 
+## P1-02｜登入與驗證現行處理
+
+- Email 去除首尾空白後，有輸入即可按「取得驗證碼」。按下才驗證格式，錯誤顯示「mail格式錯誤無法發送驗證碼」。實際修改內容即清除錯誤，單純聚焦保留。Verification 返回 Login 時保留原本輸入。
+- 有效登入寫入以 3 秒為等待門檻。原操作仍有效且收到可靠成功回應時直接發布 Session。明確失敗解除操作鎖並顯示相應錯誤。
+- 結果未知時維持全畫面 Loading 與導覽鎖，最多自動執行兩次各 2 秒的原 Attempt ID 唯讀查核。查無紀錄、查詢失敗或逾時維持 Unknown。當前操作的可靠成功可停止等待並接續正常登入。
+- 兩次仍未知時，於同一阻斷畫面顯示「請完全關閉APP後重新啟動」。同一執行環境停止操作，保留原寫入可能的持久化結果與 OTP 保留狀態。晚回應不再發布 Session，終止流程不清理或重送。完整重啟依 Startup 讀取並驗證 Session；其他失效原因保留既有 attempt 清理及所有權檢查。
+- Android／iOS 的 Modal、原生返回與鍵盤、Email OTP autofill、實際裝置上的完整重啟及 P29 正式上架條件仍待驗證。
+
 ## 後續正式驗證
 
 Production Release Checklist 另包含社群品牌與平台審核、憑證安全儲存、Access Token／Refresh Token 自動更新、OTP 重發及舊碼失效、後端 Rate Limit 與跨 Provider 帳號關聯策略。正式 Build 必須停用可繞過驗證的 Mock Auth。
@@ -68,6 +76,8 @@ Android Expo Go 實機回報，輸入驗證碼後，六格數字與原生 TextIn
 
 
 ## R07-2 Step 6 結果確認邊界
+
+此節至 P30 保留 R07-2 歷史紀錄。現行 Login／Verification 依上方 P1-02 執行。
 
 - Mock OTP 發送、重發和社群結果產生為同步操作；OTP 格式錯誤、過期、已使用與重複驗證保留既有拒絕規則。
 - 社群登入與 OTP 驗證將 Attempt ID 與 Session 存在同一筆版本化記錄。只有原操作仍有效、唯讀查詢取得同鍵且身分一致的有效 Session，才發布登入狀態。舊格式仍可用於 Startup。

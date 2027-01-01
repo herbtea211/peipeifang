@@ -1,21 +1,25 @@
 import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AuthStart } from '@/components/auth-start';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 
-void SplashScreen.preventAutoHideAsync();
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootNavigator() {
   const { initializing, session, startupFailed, retryStartup } = useAuth();
 
-  useEffect(() => {
-    void SplashScreen.hideAsync();
+  const [startupVisible, setStartupVisible] = useState(false);
+  const revealStartup = useCallback(() => {
+    void SplashScreen.hideAsync().catch(() => {});
+    setStartupVisible(true);
   }, []);
 
-  if (initializing) return <AuthStart failed={startupFailed} onRetry={retryStartup} />;
+  if (initializing || !startupVisible) {
+    return <AuthStart failed={startupFailed} onRetry={retryStartup} onReady={revealStartup} />;
+  }
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
