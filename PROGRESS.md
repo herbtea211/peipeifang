@@ -1,6 +1,6 @@
 # 執行進度（PROGRESS）
 
-- **目前分支**：`phase-4/page-integration`（基準 HEAD：`f33bddb`）
-- **第二輪測試狀態**：待啟動（第一輪 R01～R08 已於 `d4dd1da`／`52d820a` 條件式結案，歷史文件已歸檔至 `docs/archive/`）
+- **目前分支**：`phase-4/page-integration`（基準 HEAD：`a0d4f81`）
+- **第二輪測試狀態**：進行中（`T4` 已處理：`P1-06` `once` Focus guard 釋放已修復、未改動 Edit 額外讀取邏輯；`P1-05` Web Forward 標記為 Deferred，行動裝置優先）
 - **下一步任務 ID**：`T1`
-- **最近一次驗證結果**：本輪僅進行文件歸檔與瘦身，未修改程式碼；`check_queue.py` 解析通過（`ACTION=CONTINUE`，`EXIT=0`，`todo=5`）。專案目前尚無 `.workflow/verify.sh`。
+- **最近一次驗證結果**：`bash -n .workflow/verify.sh && bash .workflow/verify.sh` Exit 0 — `tsc --noEmit` 通過（暫時排除 2 個既有 CSS import 型別宣告錯誤，無新增錯誤）、`eslint` 通過、`node:test` 7/7 通過（0 fail / 0 skipped）。

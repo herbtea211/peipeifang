@@ -28,6 +28,11 @@ export function useRecipePageRead<T>(
     load, accept: acceptRecipe, initiallyLoading: enabled, onStart,
   });
   const status = roundStatus === 'idle' ? 'ready' : roundStatus;
+  const statusRef = useRef(status);
+
+  useLayoutEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   const read = useCallback(async (supersede = false) => {
     if (navigation.isFocused()) await start({ supersede });
@@ -37,6 +42,10 @@ export function useRecipePageRead<T>(
     if (!enabled) return;
     function focus() {
       if (!once || !completed.current) void read();
+      else if (completed.current && statusRef.current === 'ready') {
+        blocked.current = false;
+        registerGuard(tabGuard, 'release-read');
+      }
     }
     function releaseReadGuard() {
       blocked.current = true;
